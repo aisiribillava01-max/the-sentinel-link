@@ -1,0 +1,96 @@
+{
+  "area": {
+    "widthM": 200,
+    "lengthM": 1000
+  },
+  "phy": {
+    "frequencyMHz": 868,
+    "bandwidthHz": 125000,
+    "codingRate": 4,
+    "codingRateLabel": "4/8",
+    "preambleSymbols": 8,
+    "payloadBytes": 20,
+    "crc": true,
+    "explicitHeader": true,
+    "txPowerDbm": 14,
+    "channels": [868.1, 868.3, 868.5],
+    "sfMin": 7,
+    "sfMax": 12,
+    "sensitivitiesDbm": {
+      "7": -123,
+      "8": -126,
+      "9": -129,
+      "10": -132,
+      "11": -134.5,
+      "12": -137
+    },
+    "pathLoss": {
+      "d0M": 40,
+      "plD0Db": 122.0,
+      "exponent": 2.2,
+      "shadowingStdDb": 3.5,
+      "noiseFloorDbm": -117
+    },
+    "adrMarginDb": 6,
+    "captureEffect": false,
+    "captureThresholdDb": 6,
+    "dutyCycleEnforced": false,
+    "dutyCycleMax": 0.01
+  },
+  "energy": {
+    "assumptions": "SX1276-class LoRa transceiver at 3.3V: TX at +14 dBm ~44 mA -> 0.145 W; RX active ~12 mA -> 0.040 W; downlink RX1 window duration = ACK ToA + 0.02 s preamble listen.",
+    "pTxWatts": 0.145,
+    "pRxWatts": 0.040,
+    "rxWindowListenSec": 0.05
+  },
+  "mobility": {
+    "soldierSpeedMinMs": 0.97,
+    "soldierSpeedMaxMs": 1.81,
+    "soldierHeightM": 1.5,
+    "uavDefaultAltitudeM": 60,
+    "uavDefaultSpeedMs": 10,
+    "uavSpeedMinMs": 5,
+    "uavSpeedMaxMs": 15,
+    "uavDefaultModel": "linear",
+    "gaussMarkovAlpha": 0.75,
+    "fixedTower": {
+      "id": "GW-TOWER-01",
+      "x": 100,
+      "y": 800,
+      "z": 25
+    }
+  },
+  "simulation": {
+    "defaultIntervalSec": 1800,
+    "durationSec": 86400,
+    "repetitions": 10,
+    "baseSeed": 4200,
+    "nodeCounts": [100, 200, 300, 400, 500],
+    "intervalsSec": [300, 600, 900, 1800],
+    "uavSpeedsMs": [5, 10, 15, 20, 25, 30],
+    "uavAltitudesM": [20, 40, 60, 80],
+    "mobilityModels": ["static", "random_waypoint", "linear", "gauss_markov"]
+  },
+  "sentinelAdditions": {
+    "adaptiveNormalIntervalSec": 600,
+    "adaptiveEmergencyIntervalSec": 10,
+    "sosMaxRetries": 5,
+    "sosBackoffMinSec": 2,
+    "sosBackoffMaxSec": 8,
+    "ackDelaySec": 1.0,
+    "ackPayloadBytes": 12
+  },
+  "live": {
+    "numNodes": 30,
+    "timeScale": 60,
+    "tickMs": 250,
+    "uavModel": "linear",
+    "redundantGateway": true,
+    "adaptiveInterval": true,
+    "sosAckRetransmit": true,
+    "normalIntervalSec": 600,
+    "emergencyIntervalSec": 10,
+    "abnormalVitalProbPerHour": 0.03,
+    "autoSosProbPerHour": 0.015
+  }
+}

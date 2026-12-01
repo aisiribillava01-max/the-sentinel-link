@@ -1,0 +1,5 @@
+intervalSec,numNodes,uavModel,reps,derMean,derStd,avgRssiDbm,energyPerNodeJ,collisionCount,collisionProb,sosDeliveryRate,sosAckRate,avgSosLatencySec,uniqueMultiGw
+300,300,linear,10,0.8183,0.0026,-123.57,42.062,11033,0.13499,1,1,0,0
+600,300,linear,10,0.8754,0.0025,-124.02,21.457,3033,0.07425,1,1,0,0
+900,300,linear,10,0.9002,0.0052,-124.11,14.298,1315.4,0.04829,1,1,0,0
+1800,300,linear,10,0.9202,0.0065,-124.36,7.285,366.3,0.02691,1,1,0,0

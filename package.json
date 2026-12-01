@@ -1,0 +1,27 @@
+{
+  "name": "the-sentinel-link",
+  "version": "1.0.0",
+  "description": "Real-time simulated LoRaWAN soldier SOS & health telemetry with mobile UAV gateway, adaptive intervals, redundant dedup, AES-256-GCM, and RBAC.",
+  "type": "module",
+  "scripts": {
+    "start": "concurrently -n SERVER,SIM -c cyan,yellow \"node server/index.js\" \"node sim/live.js\"",
+    "dev": "concurrently -n SERVER,SIM,CLIENT -c cyan,yellow,green \"npm run start:server\" \"npm run start:sim\" \"npm run start:client\"",
+    "start:server": "node server/index.js",
+    "start:sim": "node sim/live.js",
+    "start:client": "npm --prefix client run dev",
+    "build:client": "npm --prefix client run build",
+    "test": "node --test tests/*.test.js",
+    "experiments": "node scripts/experiments.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

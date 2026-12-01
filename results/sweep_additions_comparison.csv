@@ -1,0 +1,10 @@
+scenario,reps,derMean,derStd,avgRssiDbm,energyPerNodeJ,collisionCount,collisionProb,sosDeliveryRate,sosAckRate,avgSosLatencySec,uniqueMultiGw
+1_fixed_1800s_uav_only,10,0.9188,0.0064,-124.38,7.592,406.9,0.02875,0.896,0,0.767,0
+2_fixed_600s_uav_only,10,0.8734,0.0041,-123.98,22.226,3249,0.07653,0.856,0,0.834,0
+3_fixed_60s_uav_only,10,0.575,0.0019,-121.32,203.534,166533.4,0.39219,0.616,0,0.511,0
+4_adaptive_600s_10s,10,0.8729,0.0026,-123.99,22.304,3248.5,0.07647,0.856,0,0.761,0
+5_acked_sos_max5,10,0.873,0.0028,-124,22.28,3263.9,0.07683,0.988,0.984,2.089,0
+6_two_gateways_redundant,10,0.9558,0.0015,-122.74,14.191,2850.8,0.04201,1,1,0.814,22081.7
+7_one_gw_failed_no_redundancy,10,0,0,0,19.277,0,0,0,0,0,0
+8_uav_failed_tower_failover,10,0.8497,0.0018,-124.18,24.78,3973.3,0.09427,0.996,0.996,2.849,0
+9_tower_failed_uav_failover,10,0.873,0.0028,-124,22.28,3263.9,0.07683,0.988,0.984,2.089,0
