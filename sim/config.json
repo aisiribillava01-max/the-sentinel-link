@@ -78,7 +78,8 @@
     "sosBackoffMinSec": 2,
     "sosBackoffMaxSec": 8,
     "ackDelaySec": 1.0,
-    "ackPayloadBytes": 12
+    "ackPayloadBytes": 12,
+    "storeAndForwardMaxBuffer": 20
   },
   "live": {
     "numNodes": 30,
@@ -88,6 +89,7 @@
     "redundantGateway": true,
     "adaptiveInterval": true,
     "sosAckRetransmit": true,
+    "storeAndForward": true,
     "normalIntervalSec": 600,
     "emergencyIntervalSec": 10,
     "abnormalVitalProbPerHour": 0.03,

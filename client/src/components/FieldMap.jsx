@@ -1,11 +1,18 @@
 import React from 'react';
+import InfoTip from './InfoTip.jsx';
 
 /**
  * Pure SVG tactical field map (no external tiles).
  * Coordinates: lengthM = 1000 m (horizontal Y-axis for wide view), widthM = 200 m (vertical X-axis).
- * Renders soldiers, UAV + fixed tower gateways, and recent RF link lines with RSSI labels.
+ * Renders soldiers, UAV + fixed tower gateways, and recent RF link lines with signal strength labels.
  */
-export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSelectNode }) {
+export default function FieldMap({
+  snapshot,
+  packets = [],
+  missingNodeIds = [],
+  selectedNodeId,
+  onSelectNode,
+}) {
   if (!snapshot) {
     return (
       <div className="h-64 rounded-xl border border-slate-800 bg-slate-900/50 flex items-center justify-center text-slate-400 text-sm">
@@ -56,25 +63,29 @@ export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSel
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-        <span className="text-slate-300 font-semibold">
-          TACTICAL SECTOR MAP ({widthM}m × {lengthM}m — PURE SVG, NO EXTERNAL TILES)
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-slate-200 font-semibold flex items-center">
+          Sector Field Map ({widthM}m × {lengthM}m)
+          <InfoTip text="Pure SVG map (no external map tiles). Dashed lines show recent radio links with signal strength (RSSI in dBm); node labels show soldier ID and LoRa Spreading Factor (SF7–SF12)." />
         </span>
         <div className="flex flex-wrap items-center gap-3 text-slate-400">
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" /> Normal
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" /> Healthy
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" /> Abnormal (10s)
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" /> Needs check (10s)
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> SOS Active
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> SOS Alert
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" /> UAV GW
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-400 border border-dashed border-slate-200 inline-block" /> Missing contact
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rotate-45 bg-violet-400 inline-block" /> Fixed Tower
+            <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" /> Drone gateway
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rotate-45 bg-violet-400 inline-block" /> Backup tower
           </span>
         </div>
       </div>
@@ -242,9 +253,12 @@ export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSel
             const cx = toSvgX(node.y);
             const cy = toSvgY(node.x);
             const isSelected = node.id === selectedNodeId;
+            const isMissing = missingNodeIds.includes(node.id) || node.radioSilent;
             const color =
               node.status === 'SOS'
                 ? '#f43f5e'
+                : isMissing
+                ? '#94a3b8'
                 : node.status === 'ABNORMAL'
                 ? '#f59e0b'
                 : '#10b981';
@@ -264,6 +278,17 @@ export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSel
                     fillOpacity="0.25"
                     stroke="#f43f5e"
                     strokeWidth="1.5"
+                  />
+                )}
+                {isMissing && node.status !== 'SOS' && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r="11"
+                    fill="none"
+                    stroke="#94a3b8"
+                    strokeWidth="1.3"
+                    strokeDasharray="3 2"
                   />
                 )}
                 {isSelected && (

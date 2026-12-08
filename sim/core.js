@@ -120,6 +120,8 @@ export function createSimulation(userOpts = {}) {
     sosMaxRetries: cfg.sentinelAdditions.sosMaxRetries,
     sosBackoffMinSec: cfg.sentinelAdditions.sosBackoffMinSec,
     sosBackoffMaxSec: cfg.sentinelAdditions.sosBackoffMaxSec,
+    storeAndForward: false,
+    storeAndForwardMaxBuffer: cfg.sentinelAdditions.storeAndForwardMaxBuffer,
     redundantGateway: false,
     uavFailed: false,
     towerFailed: false,
@@ -192,6 +194,8 @@ export function createSimulation(userOpts = {}) {
       sosAttempt: 0,
       sosStartSec: 0,
       energyJ: 0,
+      radioSilent: false,
+      sfBuffer: [],
       vitals: makeVitals(rng, false, false),
     });
   }
@@ -232,6 +236,9 @@ export function createSimulation(userOpts = {}) {
     sosFailed: 0,
     sosLatencySumSec: 0,
     sosAckLatencySumSec: 0,
+    bufferedPackets: 0,
+    forwardedPackets: 0,
+    bufferDropped: 0,
   };
 
   function getActiveGateways(atTimeSec) {
@@ -295,6 +302,32 @@ export function createSimulation(userOpts = {}) {
     return true;
   }
 
+  function setNodeRadioSilent(nodeId, silent = true) {
+    const node = nodes.find((n) => n.id === nodeId);
+    if (!node) return false;
+    node.radioSilent = Boolean(silent);
+    if (!node.radioSilent) {
+      heap.push({
+        type: 'TX',
+        time: simTimeSec + 0.1,
+        nodeIndex: node.index,
+        isSosRetry: false,
+      });
+    }
+    return true;
+  }
+
+  function resolveSosOnNode(nodeId) {
+    const node = nodes.find((n) => n.id === nodeId);
+    if (!node) return false;
+    node.sosActive = false;
+    node.sosFirstDelivered = false;
+    node.abnormal = false;
+    node.currentIntervalSec = node.baseIntervalSec;
+    node.vitals = makeVitals(rng, false, false);
+    return true;
+  }
+
   function triggerSosOnNode(nodeIndex, atTimeSec = simTimeSec) {
     const node = nodes[nodeIndex];
     if (!node) return null;
@@ -323,6 +356,17 @@ export function createSimulation(userOpts = {}) {
     const t = event.time;
     const node = nodes[event.nodeIndex];
     advanceNode(node, t);
+
+    if (node.radioSilent) {
+      if (!event.isSosRetry) {
+        const nextTime = t + node.currentIntervalSec;
+        if (nextTime <= opts.durationSec) {
+          heap.push({ type: 'TX', time: nextTime, nodeIndex: node.index, isSosRetry: false });
+        }
+      }
+      return;
+    }
+
     const gateways = getActiveGateways(t);
 
     // Duty-cycle check (EU868 1% optional)
@@ -618,6 +662,55 @@ export function createSimulation(userOpts = {}) {
         simTimeSec: event.time,
       });
     }
+
+    // Store-and-forward: buffer undelivered packets when out of range/outage,
+    // and flush buffered backlog once a gateway link succeeds.
+    if (!delivered && opts.storeAndForward) {
+      if (node.sfBuffer.length >= opts.storeAndForwardMaxBuffer) {
+        node.sfBuffer.shift();
+        metrics.bufferDropped += 1;
+      }
+      node.sfBuffer.push({
+        packetId: packet.packetId,
+        seq: packet.seq,
+        sf: packet.sf,
+        channel: packet.channel,
+        toaSec: packet.toaSec,
+        intervalSec: packet.intervalSec,
+        isSos: packet.isSos,
+        abnormal: packet.abnormal,
+        incidentId: packet.incidentId,
+        sosAttempt: packet.sosAttempt,
+        nodePos: { ...packet.nodePos },
+        vitals: { ...packet.vitals },
+        originSimTimeSec: packet.startSec,
+      });
+      metrics.bufferedPackets += 1;
+    } else if (delivered && opts.storeAndForward && node.sfBuffer.length > 0) {
+      const drained = node.sfBuffer.splice(0, node.sfBuffer.length);
+      for (const item of drained) {
+        metrics.forwardedPackets += 1;
+        metrics.deliveredPackets += 1;
+        if (typeof opts.onPacketResolved === 'function') {
+          opts.onPacketResolved({
+            packet: {
+              ...item,
+              nodeId: node.id,
+              nodeIndex: node.index,
+              callsign: node.callsign,
+              unit: node.unit,
+              mission: node.mission,
+              forwardedFromBuffer: true,
+              forwardDelaySec: Number((event.time - item.originSimTimeSec).toFixed(2)),
+            },
+            delivered: true,
+            acked,
+            survivingReceptions,
+            simTimeSec: event.time,
+          });
+        }
+      }
+    }
   }
 
   function step(dtSec) {
@@ -691,6 +784,10 @@ export function createSimulation(userOpts = {}) {
         metrics.sosDelivered > 0 ? metrics.sosLatencySumSec / metrics.sosDelivered : 0,
       avgSosAckLatencySec:
         metrics.sosAcked > 0 ? metrics.sosAckLatencySumSec / metrics.sosAcked : 0,
+      bufferedPackets: metrics.bufferedPackets,
+      forwardedPackets: metrics.forwardedPackets,
+      bufferDropped: metrics.bufferDropped,
+      bufferedQueueSize: nodes.reduce((sum, n) => sum + n.sfBuffer.length, 0),
     };
   }
 
@@ -700,6 +797,7 @@ export function createSimulation(userOpts = {}) {
     if (typeof patch.redundantGateway === 'boolean') opts.redundantGateway = patch.redundantGateway;
     if (typeof patch.adaptiveInterval === 'boolean') opts.adaptiveInterval = patch.adaptiveInterval;
     if (typeof patch.sosAckRetransmit === 'boolean') opts.sosAckRetransmit = patch.sosAckRetransmit;
+    if (typeof patch.storeAndForward === 'boolean') opts.storeAndForward = patch.storeAndForward;
     if (typeof patch.uavSpeedMs === 'number' && patch.uavSpeedMs >= 1) {
       opts.uavSpeedMs = patch.uavSpeedMs;
       uavMover.speed = patch.uavSpeedMs;
@@ -733,6 +831,7 @@ export function createSimulation(userOpts = {}) {
         towerFailed: opts.towerFailed,
         adaptiveInterval: opts.adaptiveInterval,
         sosAckRetransmit: opts.sosAckRetransmit,
+        storeAndForward: opts.storeAndForward,
       },
       gateways: [
         {
@@ -769,6 +868,8 @@ export function createSimulation(userOpts = {}) {
         tempC: n.vitals.tempC,
         intervalSec: n.currentIntervalSec,
         sosActive: n.sosActive,
+        radioSilent: Boolean(n.radioSilent),
+        bufferedCount: n.sfBuffer.length,
         energyJ: Number(n.energyJ.toFixed(4)),
       })),
       metrics: getMetrics(),
@@ -782,6 +883,8 @@ export function createSimulation(userOpts = {}) {
     getSnapshot,
     triggerSosOnNode,
     triggerAbnormalVitalsOnNode,
+    resolveSosOnNode,
+    setNodeRadioSilent,
     setRuntimeOptions,
     nodes,
   };

@@ -11,7 +11,10 @@ import { createLoginHandler, requireAuth, requireRole } from './auth.js';
 import { decryptPayload, getMasterKeyBuffer } from './crypto.js';
 import { createUplinkHandler } from './ingest.js';
 import { buildSanitizedFamilyUpdate, decideFamilyRelay, listFamilyMessages } from './relay.js';
-import { writeAuditLog } from './db.js';
+import { writeAuditLog, writeSosTimeline } from './db.js';
+import { evaluateMissingContacts, decideMissingContact } from './contact.js';
+import { getActiveVitalsRules, updateVitalsRules } from './vitals.js';
+import { listRegisteredDevices, registerDevice, updateDevice } from './registry.js';
 
 function requireSimKey(req, res, next) {
   const expected = process.env.SIM_INGEST_KEY || 'sentinel-sim-ingest-shared-key';
@@ -63,6 +66,14 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
 
   router.post('/sim/snapshot', requireSimKey, (req, res) => {
     latestSnapshot = req.body;
+    if (typeof latestSnapshot?.simTimeSec === 'number') {
+      const { newlyMissing } = evaluateMissingContacts(db, {
+        currentSimTimeSec: latestSnapshot.simTimeSec,
+      });
+      for (const mc of newlyMissing) {
+        wsHub.broadcast('CONTACT_MISSING', mc);
+      }
+    }
     wsHub.broadcastSnapshot(latestSnapshot);
     const commands = pendingSimCommands.splice(0, pendingSimCommands.length);
     res.json({ ok: true, commands });
@@ -124,10 +135,71 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
     return res.json({ queued: true, command: patch });
   });
 
-  // --- Nodes Registry (Command & Officer) ---
+  router.post('/sim/node-silence', requireAuth, requireRole('command', 'officer'), (req, res) => {
+    const { nodeId, silent = true } = req.body || {};
+    if (!nodeId) {
+      return res.status(400).json({ error: 'nodeId is required' });
+    }
+    const cmd = { type: 'set_node_silent', nodeId, silent: Boolean(silent) };
+    pendingSimCommands.push(cmd);
+    writeAuditLog(db, {
+      username: req.user.username,
+      role: req.user.role,
+      action: silent ? 'SIM_CMD_NODE_SILENCED' : 'SIM_CMD_NODE_RESTORED',
+      targetType: 'node',
+      targetId: nodeId,
+      details: cmd,
+    });
+    return res.json({ queued: true, command: cmd });
+  });
+
+  router.post('/sim/abnormal', requireAuth, requireRole('command', 'officer'), (req, res) => {
+    const { nodeId = null } = req.body || {};
+    const cmd = { type: 'trigger_abnormal', nodeId };
+    pendingSimCommands.push(cmd);
+    writeAuditLog(db, {
+      username: req.user.username,
+      role: req.user.role,
+      action: 'SIM_CMD_TRIGGER_ABNORMAL',
+      targetType: 'simulator',
+      targetId: nodeId || 'random',
+      details: cmd,
+    });
+    return res.json({ queued: true, command: cmd });
+  });
+
+  // --- Nodes & Device Registry (Command & Officer) ---
   router.get('/nodes', requireAuth, requireRole('command', 'officer'), (_req, res) => {
     const nodes = db.prepare('SELECT * FROM nodes ORDER BY node_id ASC').all();
     res.json({ nodes });
+  });
+
+  router.get('/devices', requireAuth, requireRole('command', 'officer'), (_req, res) => {
+    const devices = listRegisteredDevices(db);
+    res.json({ devices });
+  });
+
+  router.post('/devices', requireAuth, requireRole('command', 'officer'), (req, res) => {
+    try {
+      const device = registerDevice(db, req.body || {}, req.user);
+      wsHub.broadcast('DEVICE_REGISTRY_UPDATED', device);
+      return res.status(201).json({ device });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  });
+
+  router.patch('/devices/:nodeId', requireAuth, requireRole('command', 'officer'), (req, res) => {
+    try {
+      const updated = updateDevice(db, req.params.nodeId, req.body || {}, req.user);
+      if (!updated) {
+        return res.status(404).json({ error: 'Device not found in registry' });
+      }
+      wsHub.broadcast('DEVICE_REGISTRY_UPDATED', updated);
+      return res.json({ device: updated });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
   });
 
   // --- Decrypted Telemetry & Deduplicated Uplinks (Command & Officer only) ---
@@ -136,7 +208,8 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
     const rows = db
       .prepare(
         `SELECT id, packet_id, node_id, seq, sf, channel, toa_ms, is_sos, is_abnormal,
-                incident_id, acked, sim_time_sec, ciphertext, iv, auth_tag, received_at
+                incident_id, acked, sim_time_sec, ciphertext, iv, auth_tag, received_at,
+                buffered, origin_sim_time_sec, forward_delay_sec
          FROM uplinks
          ORDER BY id DESC
          LIMIT ?`
@@ -182,10 +255,39 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
   router.get('/packets', requireAuth, requireRole('command', 'officer'), listPacketsHandler);
   router.get('/uplinks', requireAuth, requireRole('command', 'officer'), listPacketsHandler);
 
-  // --- SOS Alerts Queue ---
+  // --- SOS Alerts Queue & Lifecycle ---
+  const VALID_SOS_TRANSITIONS = {
+    pending: ['approved', 'rejected'],
+    approved: ['resolved'],
+    rejected: [],
+    resolved: [],
+  };
+
   router.get('/sos', requireAuth, requireRole('command', 'officer'), (_req, res) => {
     const rows = db.prepare('SELECT * FROM alerts ORDER BY id DESC LIMIT 100').all();
-    res.json({ sosEvents: rows, alerts: rows });
+    const timelineStmt = db.prepare(
+      'SELECT id, event_type, actor_username, actor_role, details, created_at FROM sos_timeline WHERE incident_id = ? ORDER BY id ASC'
+    );
+    const enriched = rows.map((row) => ({
+      ...row,
+      timeline: timelineStmt.all(row.incident_id),
+    }));
+    res.json({ sosEvents: enriched, alerts: enriched });
+  });
+
+  router.get('/sos/:id', requireAuth, requireRole('command', 'officer'), (req, res) => {
+    const row = db
+      .prepare('SELECT * FROM alerts WHERE id = ? OR incident_id = ?')
+      .get(req.params.id, req.params.id);
+    if (!row) {
+      return res.status(404).json({ error: 'SOS alert not found' });
+    }
+    const timeline = db
+      .prepare(
+        'SELECT id, event_type, actor_username, actor_role, details, created_at FROM sos_timeline WHERE incident_id = ? ORDER BY id ASC'
+      )
+      .all(row.incident_id);
+    return res.json({ sosEvent: { ...row, timeline }, alert: { ...row, timeline } });
   });
 
   router.post('/sos/:id/decision', requireAuth, requireRole('officer'), (req, res) => {
@@ -197,11 +299,68 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
     if (!existing) {
       return res.status(404).json({ error: 'SOS alert not found' });
     }
-    db.prepare(
-      `UPDATE alerts
-       SET status = ?, decided_by = ?, decision_note = ?, decided_at = datetime('now')
-       WHERE id = ?`
-    ).run(decision, req.user.username, note || null, req.params.id);
+
+    const allowedNext = VALID_SOS_TRANSITIONS[existing.status] || [];
+    if (!allowedNext.includes(decision)) {
+      return res.status(409).json({
+        error: `Invalid SOS transition from '${existing.status}' to '${decision}'`,
+      });
+    }
+
+    if (decision === 'resolved') {
+      db.prepare(
+        `UPDATE alerts
+         SET status = 'resolved',
+             resolved_by = ?,
+             resolution_note = ?,
+             resolved_at = datetime('now'),
+             updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(req.user.username, note || null, req.params.id);
+
+      const openForNode = db
+        .prepare(
+          "SELECT COUNT(*) AS cnt FROM alerts WHERE node_id = ? AND status IN ('pending', 'approved')"
+        )
+        .get(existing.node_id);
+      if (!openForNode || Number(openForNode.cnt) === 0) {
+        db.prepare("UPDATE nodes SET last_status = 'NORMAL' WHERE node_id = ?").run(
+          existing.node_id
+        );
+      }
+
+      pendingSimCommands.push({
+        type: 'resolve_sos',
+        nodeId: existing.node_id,
+        incidentId: existing.incident_id,
+      });
+    } else {
+      db.prepare(
+        `UPDATE alerts
+         SET status = ?,
+             decided_by = ?,
+             decision_note = ?,
+             decided_at = datetime('now'),
+             updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(decision, req.user.username, note || null, req.params.id);
+
+      if (decision === 'rejected') {
+        pendingSimCommands.push({
+          type: 'resolve_sos',
+          nodeId: existing.node_id,
+          incidentId: existing.incident_id,
+        });
+      }
+    }
+
+    writeSosTimeline(db, {
+      incidentId: existing.incident_id,
+      eventType: decision.toUpperCase(),
+      username: req.user.username,
+      role: req.user.role,
+      details: { note: note || null },
+    });
 
     writeAuditLog(db, {
       username: req.user.username,
@@ -213,8 +372,103 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
     });
 
     const updated = db.prepare('SELECT * FROM alerts WHERE id = ?').get(req.params.id);
-    wsHub.broadcast('SOS_UPDATED', updated);
-    return res.json({ sosEvent: updated, alert: updated });
+    const timeline = db
+      .prepare(
+        'SELECT id, event_type, actor_username, actor_role, details, created_at FROM sos_timeline WHERE incident_id = ? ORDER BY id ASC'
+      )
+      .all(existing.incident_id);
+    const enriched = { ...updated, timeline };
+    wsHub.broadcast('SOS_UPDATED', enriched);
+    return res.json({ sosEvent: enriched, alert: enriched });
+  });
+
+  // --- Missing Contact Tracking ---
+  router.get('/contacts/missing', requireAuth, requireRole('command', 'officer'), (_req, res) => {
+    const missingContacts = db
+      .prepare('SELECT * FROM missing_contacts ORDER BY id DESC LIMIT 100')
+      .all();
+    const missingNodes = db
+      .prepare("SELECT * FROM nodes WHERE contact_status = 'MISSING' ORDER BY node_id ASC")
+      .all();
+    res.json({ missingContacts, missingNodes });
+  });
+
+  router.post('/contacts/missing/:id/decision', requireAuth, requireRole('officer'), (req, res) => {
+    const { decision, note } = req.body || {};
+    try {
+      const updated = decideMissingContact(db, {
+        contactRowId: Number(req.params.id),
+        decision,
+        note,
+        officerUser: req.user,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Missing contact record not found' });
+      }
+      wsHub.broadcast('CONTACT_UPDATED', updated);
+      return res.json({ missingContact: updated });
+    } catch (err) {
+      const status = err.message.startsWith('Decision') ? 400 : 409;
+      return res.status(status).json({ error: err.message });
+    }
+  });
+
+  // --- Vitals Rules & Breaches ---
+  router.get('/vitals/rules', requireAuth, requireRole('command', 'officer'), (_req, res) => {
+    const rules = getActiveVitalsRules(db);
+    const breaches = db
+      .prepare('SELECT * FROM vitals_breaches ORDER BY id DESC LIMIT 50')
+      .all();
+    res.json({ rules, breaches });
+  });
+
+  router.put('/vitals/rules', requireAuth, requireRole('command', 'officer'), (req, res) => {
+    try {
+      const updated = updateVitalsRules(db, req.body || {}, req.user);
+      wsHub.broadcast('VITALS_RULES_UPDATED', updated);
+      return res.json({ rules: updated });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  });
+
+  router.post('/vitals/breaches/:id/ack', requireAuth, requireRole('officer'), (req, res) => {
+    const existing = db.prepare('SELECT * FROM vitals_breaches WHERE id = ?').get(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Vitals breach not found' });
+    }
+    db.prepare('UPDATE vitals_breaches SET acknowledged_by = ? WHERE id = ?').run(
+      req.user.username,
+      req.params.id
+    );
+    writeAuditLog(db, {
+      username: req.user.username,
+      role: req.user.role,
+      action: 'VITALS_BREACH_ACKED',
+      targetType: 'vitals_breach',
+      targetId: String(req.params.id),
+      details: { nodeId: existing.node_id, severity: existing.severity },
+    });
+    const updated = db.prepare('SELECT * FROM vitals_breaches WHERE id = ?').get(req.params.id);
+    return res.json({ breach: updated });
+  });
+
+  // --- Store-and-Forward Delivery Log ---
+  router.get('/store-forward', requireAuth, requireRole('command', 'officer'), (_req, res) => {
+    const events = db
+      .prepare('SELECT * FROM store_forward_log ORDER BY id DESC LIMIT 100')
+      .all();
+    const stats = db
+      .prepare(
+        'SELECT COUNT(*) AS totalForwarded, COALESCE(AVG(delay_sec), 0) AS avgDelaySec FROM store_forward_log'
+      )
+      .get();
+    res.json({
+      events,
+      totalForwarded: Number(stats?.totalForwarded || 0),
+      avgDelaySec: Number(Number(stats?.avgDelaySec || 0).toFixed(2)),
+      liveBufferedQueueSize: latestSnapshot?.metrics?.bufferedQueueSize || 0,
+    });
   });
 
   // --- Sanitized Family Relay ---
