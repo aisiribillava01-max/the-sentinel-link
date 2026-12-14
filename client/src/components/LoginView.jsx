@@ -150,8 +150,7 @@ export default function LoginView({ onLogin }) {
 
       <footer className="text-center text-xs text-slate-500 max-w-3xl mx-auto pt-4 border-t border-slate-900">
         <Shield className="w-3.5 h-3.5 inline mr-1 text-amber-400" />
-        Radio layer simulated; backend real. (Simulated LoRaWAN PHY/mobility; real Express API,
-        SQLite DB, AES-256-GCM crypto, deduplication, ACK logic, and JWT RBAC.)
+        Radio network simulated; server, database and security are real.
       </footer>
     </div>
   );

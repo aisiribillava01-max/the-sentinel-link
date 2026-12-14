@@ -1,4 +1,5 @@
 import React from 'react';
+import InfoTip from './InfoTip.jsx';
 
 /**
  * Pure SVG tactical field map (no external tiles).
@@ -56,25 +57,26 @@ export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSel
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-        <span className="text-slate-300 font-semibold">
-          TACTICAL SECTOR MAP ({widthM}m × {lengthM}m — PURE SVG, NO EXTERNAL TILES)
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-slate-200 font-semibold flex items-center">
+          Field Map ({widthM}m × {lengthM}m)
+          <InfoTip text="Live soldier positions, the flying drone gateway, and the backup ground tower without external map tiles." />
         </span>
         <div className="flex flex-wrap items-center gap-3 text-slate-400">
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" /> Normal
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" /> OK
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" /> Abnormal (10s)
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" /> Needs attention
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> SOS Active
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> SOS Alert
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" /> UAV GW
+            <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" /> Drone gateway
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rotate-45 bg-violet-400 inline-block" /> Fixed Tower
+            <span className="w-2.5 h-2.5 rotate-45 bg-violet-400 inline-block" /> Backup tower
           </span>
         </div>
       </div>
@@ -141,10 +143,8 @@ export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSel
             strokeWidth="1.5"
           />
 
-          {/* RF Link Lines + RSSI Labels */}
+          {/* RF Link Lines */}
           {recentLinks.map((lnk) => {
-            const mx = (lnk.x1 + lnk.x2) / 2;
-            const my = (lnk.y1 + lnk.y2) / 2;
             const stroke = lnk.isSos ? '#f43f5e' : lnk.isTower ? '#a78bfa' : '#22d3ee';
             return (
               <g key={lnk.key}>
@@ -158,16 +158,6 @@ export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSel
                   strokeWidth={lnk.isSos ? 1.8 : 1}
                   strokeDasharray="4 3"
                 />
-                <text
-                  x={mx}
-                  y={my - 3}
-                  textAnchor="middle"
-                  fill={stroke}
-                  fontSize="8.5"
-                  fontFamily="monospace"
-                >
-                  {lnk.rssiDbm} dBm
-                </text>
               </g>
             );
           })}
@@ -292,7 +282,7 @@ export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSel
                   fontSize="8"
                   fontFamily="monospace"
                 >
-                  {node.id.replace('SLD-', '')}·SF{node.sf}
+                  {node.callsign || node.id}
                 </text>
               </g>
             );
