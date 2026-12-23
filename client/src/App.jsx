@@ -331,6 +331,20 @@ export default function App() {
     }
   }
 
+  async function sendFamilyReassurance(nodeId) {
+    setActionError('');
+    try {
+      await apiFetch('/api/family/messages/send', {
+        token,
+        method: 'POST',
+        body: { nodeId },
+      });
+      await refreshData();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
   async function registerNewDevice(payload) {
     setActionError('');
     try {
@@ -415,7 +429,7 @@ export default function App() {
             )}
 
             {isFamily ? (
-              <FamilyPortal messages={familyMessages} />
+              <FamilyPortal messages={familyMessages} user={user} />
             ) : (
               <>
                 <KpiStrip
@@ -459,6 +473,7 @@ export default function App() {
                 onAckVitalsBreach={ackVitalsBreach}
                 onDispatchRescue={dispatchRescueTeam}
                 onCompleteRescue={completeRescueTeam}
+                onSendFamilyReassurance={sendFamilyReassurance}
                 onDecideFamily={decideFamily}
               />
             )}

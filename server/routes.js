@@ -10,7 +10,13 @@ import { join } from 'node:path';
 import { createLoginHandler, requireAuth, requireRole } from './auth.js';
 import { decryptPayload, getMasterKeyBuffer } from './crypto.js';
 import { createUplinkHandler } from './ingest.js';
-import { buildSanitizedFamilyUpdate, decideFamilyRelay, listFamilyMessages } from './relay.js';
+import {
+  buildSanitizedFamilyUpdate,
+  decideFamilyRelay,
+  getSoldierRealName,
+  listFamilyMessages,
+  sendReassuranceRelay,
+} from './relay.js';
 import { writeAuditLog, writeSosTimeline } from './db.js';
 import { evaluateMissingContacts, decideMissingContact } from './contact.js';
 import { getActiveVitalsRules, updateVitalsRules } from './vitals.js';
@@ -473,7 +479,7 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
 
   // --- Sanitized Family Relay ---
   router.get('/family/messages', requireAuth, (req, res) => {
-    const messages = listFamilyMessages(db, req.user.role);
+    const messages = listFamilyMessages(db, req.user.role, req.user);
     writeAuditLog(db, {
       username: req.user.username,
       role: req.user.role,
@@ -482,6 +488,31 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
       details: { count: messages.length },
     });
     res.json({ messages });
+  });
+
+  router.post('/family/messages/send', requireAuth, requireRole('officer'), (req, res) => {
+    const { nodeId, messageText } = req.body || {};
+    if (!nodeId) {
+      return res.status(400).json({ error: 'nodeId is required' });
+    }
+    const created = sendReassuranceRelay(db, {
+      nodeId,
+      officerUser: req.user,
+      customMessage: messageText || null,
+    });
+    wsHub.broadcast(
+      'FAMILY_MESSAGE_RELEASED',
+      {
+        id: created.id,
+        soldier_label: created.soldier_label,
+        soldier_name: created.soldier_name || getSoldierRealName(created.node_id),
+        status_code: created.status_code,
+        message_text: created.message_text,
+        approved_at: created.approved_at,
+      },
+      { roles: ['family', 'officer', 'command'], targetNodeId: created.node_id }
+    );
+    return res.status(201).json({ message: created });
   });
 
   router.post('/family/messages/:id/decision', requireAuth, requireRole('officer'), (req, res) => {
@@ -501,11 +532,12 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
           {
             id: updated.id,
             soldier_label: updated.soldier_label,
+            soldier_name: updated.soldier_name || getSoldierRealName(updated.node_id),
             status_code: updated.status_code,
             message_text: updated.message_text,
             approved_at: updated.approved_at,
           },
-          { roles: ['family', 'officer', 'command'] }
+          { roles: ['family', 'officer', 'command'], targetNodeId: updated.node_id }
         );
       } else {
         wsHub.broadcast('FAMILY_MESSAGE_UPDATED', updated, { roles: ['officer', 'command'] });

@@ -17,6 +17,7 @@ import {
   describeSectorPlace,
   formatDistance,
   formatLatLon,
+  getSoldierRealName,
   sectorMetersToLatLon,
 } from '../utils/geo.js';
 
@@ -131,6 +132,7 @@ export default function TacticalView({
         geo,
         place,
         coordsLabel: formatLatLon(geo.lat, geo.lon),
+        realName: getSoldierRealName(node.id),
         unitLabel: formatUnitName(node.unit),
         statusInfo: getSoldierStatus(node, dbNode, isMissing),
         lastHeard: formatLastHeard(dbNode?.last_seen_at || pkt?.received_at),
@@ -187,9 +189,9 @@ export default function TacticalView({
           <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4 space-y-3 text-xs">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="text-sm font-bold text-white">{activeDetails.node.callsign}</div>
+                <div className="text-sm font-bold text-white">{activeDetails.realName}</div>
                 <div className="text-[11px] text-slate-400">
-                  {activeDetails.unitLabel} · ID {activeDetails.node.id}
+                  {activeDetails.node.callsign} · {activeDetails.unitLabel}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -360,7 +362,7 @@ export default function TacticalView({
                 </tr>
               ) : (
                 filteredRoster.map(
-                  ({ node, unitLabel, place, coordsLabel, pkt, statusInfo, lastHeard, quality }) => (
+                  ({ node, realName, unitLabel, place, coordsLabel, pkt, statusInfo, lastHeard, quality }) => (
                     <tr
                       key={node.id}
                       onClick={() => {
@@ -372,8 +374,10 @@ export default function TacticalView({
                       }`}
                     >
                       <td className="p-2.5">
-                        <div className="text-white font-semibold">{node.callsign}</div>
-                        <div className="text-[11px] text-slate-400">{unitLabel}</div>
+                        <div className="text-white font-semibold">{realName}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {node.callsign} · {unitLabel}
+                        </div>
                       </td>
                       <td className="p-2.5">
                         <span

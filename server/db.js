@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS messages (
   incident_id TEXT,
   node_id TEXT NOT NULL,
   soldier_label TEXT NOT NULL,
+  soldier_name TEXT,
   status_code TEXT NOT NULL,
   message_text TEXT NOT NULL,
   approval_status TEXT NOT NULL DEFAULT 'pending' CHECK(approval_status IN ('pending', 'approved', 'rejected')),
@@ -267,6 +268,7 @@ const SAFE_ALTER_COLUMNS = [
   ['uplinks', 'origin_sim_time_sec', 'REAL'],
   ['uplinks', 'forward_delay_sec', 'REAL DEFAULT 0'],
   ['uplinks', 'dev_eui', 'TEXT'],
+  ['messages', 'soldier_name', 'TEXT'],
 ];
 
 /**
@@ -296,20 +298,31 @@ export function getSeedUserConfig() {
   return [
     ['command', cmdPass || 'sentinel-cmd-2025', 'command', 'HQ Sector Commander', null],
     ['officer', offPass || 'sentinel-off-2025', 'officer', 'Duty Medical Officer', null],
-    ['family', famPass || 'sentinel-fam-2025', 'family', 'Soldier Family Portal', 'SLD-001'],
+    ['family', famPass || 'sentinel-fam-2025', 'family', 'Sharma Family (for Rohan Sharma)', 'SLD-001'],
+    ['family_rohan', famPass || 'sentinel-fam-2025', 'family', 'Sharma Family (for Rohan Sharma)', 'SLD-001'],
+    ['family_vikram', famPass || 'sentinel-fam-2025', 'family', 'Singh Family (for Vikram Singh)', 'SLD-002'],
+    ['family_arjun', famPass || 'sentinel-fam-2025', 'family', 'Nair Family (for Arjun Nair)', 'SLD-003'],
   ];
 }
 
 export function seedDefaultUsers(db) {
   const existing = db.prepare('SELECT COUNT(*) AS cnt FROM users').get();
-  if (existing && Number(existing.cnt) > 0) return;
-
   const insert = db.prepare(
-    'INSERT INTO users (username, password_hash, role, display_name, linked_soldier_id) VALUES (?, ?, ?, ?, ?)'
+    'INSERT OR IGNORE INTO users (username, password_hash, role, display_name, linked_soldier_id) VALUES (?, ?, ?, ?, ?)'
   );
   const users = getSeedUserConfig();
+  if (!existing || Number(existing.cnt) === 0) {
+    for (const [username, plainPassword, role, displayName, linkedSoldierId] of users) {
+      insert.run(username, bcrypt.hashSync(plainPassword, 8), role, displayName, linkedSoldierId);
+    }
+    return;
+  }
+
+  // Safely add named per-soldier family accounts on existing databases without overwriting custom passwords
   for (const [username, plainPassword, role, displayName, linkedSoldierId] of users) {
-    insert.run(username, bcrypt.hashSync(plainPassword, 8), role, displayName, linkedSoldierId);
+    if (username.startsWith('family_')) {
+      insert.run(username, bcrypt.hashSync(plainPassword, 8), role, displayName, linkedSoldierId);
+    }
   }
 }
 

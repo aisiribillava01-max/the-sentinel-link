@@ -40,13 +40,26 @@ export function createWsHub(server, { allowedOrigins = [] } = {}) {
     ws.on('error', () => clients.delete(ws));
   });
 
-  function broadcast(eventType, payload, { roles = ['command', 'officer'] } = {}) {
+  function broadcast(
+    eventType,
+    payload,
+    { roles = ['command', 'officer'], targetNodeId = null } = {}
+  ) {
     const msg = JSON.stringify({ type: eventType, data: payload });
     for (const ws of clients) {
       if (ws.readyState !== 1) continue;
-      if (roles.includes(ws.user?.role)) {
-        ws.send(msg);
+      if (!roles.includes(ws.user?.role)) continue;
+      if (
+        ws.user?.role === 'family' &&
+        targetNodeId &&
+        ws.user?.username &&
+        ws.user.username !== 'family' &&
+        ws.user?.linkedSoldierId &&
+        ws.user.linkedSoldierId !== targetNodeId
+      ) {
+        continue;
       }
+      ws.send(msg);
     }
   }
 

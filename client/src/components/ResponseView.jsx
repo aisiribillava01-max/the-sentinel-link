@@ -17,6 +17,7 @@ import {
   findNearbyRescuers,
   formatDistance,
   formatLatLon,
+  getSoldierRealName,
   sectorMetersToLatLon,
 } from '../utils/geo.js';
 
@@ -64,11 +65,13 @@ export default function ResponseView({
   onAckVitalsBreach,
   onDispatchRescue,
   onCompleteRescue,
+  onSendFamilyReassurance,
   onDecideFamily,
 }) {
   const [showHistory, setShowHistory] = useState(false);
   const [focusedNodeId, setFocusedNodeId] = useState(null);
   const [selectedRescueByTarget, setSelectedRescueByTarget] = useState({});
+  const [reassureNodeId, setReassureNodeId] = useState('');
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const openSos = sosEvents.filter((s) => s.status === 'pending' || s.status === 'approved');
@@ -98,6 +101,7 @@ export default function ResponseView({
     openBreaches[0]?.node_id ||
     extraWarnings[0]?.id ||
     null;
+  const effectiveReassureNodeId = reassureNodeId || nodes[0]?.id || 'SLD-001';
 
   const renderVitalsCondition = (nodeId, { isMissing = false, breachSeverity = null, extraText = '' } = {}) => {
     const soldier = nodeMap.get(nodeId);
@@ -300,13 +304,12 @@ export default function ResponseView({
                           {isApproved ? 'SOS Dispatched' : 'SOS Emergency'}
                         </span>
                         <div className="text-white font-semibold mt-1">
-                          {soldier?.callsign || s.node_id}
+                          {getSoldierRealName(s.node_id)}
                         </div>
-                        {soldier?.unit && (
-                          <div className="text-[11px] text-slate-400">
-                            {formatUnitName(soldier.unit)}
-                          </div>
-                        )}
+                        <div className="text-[11px] text-slate-400">
+                          {soldier?.callsign || s.node_id}
+                          {soldier?.unit ? ` · ${formatUnitName(soldier.unit)}` : ''}
+                        </div>
                       </td>
                       <td className="p-3 align-top">
                         {renderVitalsCondition(s.node_id, {
@@ -361,13 +364,12 @@ export default function ResponseView({
                           No recent contact
                         </span>
                         <div className="text-white font-semibold mt-1">
-                          {soldier?.callsign || mc.node_id}
+                          {getSoldierRealName(mc.node_id)}
                         </div>
-                        {soldier?.unit && (
-                          <div className="text-[11px] text-slate-400">
-                            {formatUnitName(soldier.unit)}
-                          </div>
-                        )}
+                        <div className="text-[11px] text-slate-400">
+                          {soldier?.callsign || mc.node_id}
+                          {soldier?.unit ? ` · ${formatUnitName(soldier.unit)}` : ''}
+                        </div>
                       </td>
                       <td className="p-3 align-top">
                         {renderVitalsCondition(mc.node_id, {
@@ -420,13 +422,12 @@ export default function ResponseView({
                           {isCritical ? 'Urgent Vitals' : 'Vitals Warning'}
                         </span>
                         <div className="text-white font-semibold mt-1">
-                          {soldier?.callsign || b.node_id}
+                          {getSoldierRealName(b.node_id)}
                         </div>
-                        {soldier?.unit && (
-                          <div className="text-[11px] text-slate-400">
-                            {formatUnitName(soldier.unit)}
-                          </div>
-                        )}
+                        <div className="text-[11px] text-slate-400">
+                          {soldier?.callsign || b.node_id}
+                          {soldier?.unit ? ` · ${formatUnitName(soldier.unit)}` : ''}
+                        </div>
                       </td>
                       <td className="p-3 align-top">
                         {renderVitalsCondition(b.node_id, {
@@ -461,8 +462,12 @@ export default function ResponseView({
                         <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
                           Needs attention
                         </span>
-                        <div className="text-white font-semibold mt-1">{w.callsign}</div>
-                        <div className="text-[11px] text-slate-400">{formatUnitName(w.unit)}</div>
+                        <div className="text-white font-semibold mt-1">
+                          {getSoldierRealName(w.id)}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {w.callsign} · {formatUnitName(w.unit)}
+                        </div>
                       </td>
                       <td className="p-3 align-top">{renderVitalsCondition(w.id)}</td>
                       <td className="p-3 align-top">{renderLocation(w.id)}</td>
@@ -478,13 +483,40 @@ export default function ResponseView({
         )}
       </div>
 
-      {/* Below: Family Messages Waiting for Approval */}
+      {/* Below: Family Messages Waiting for Approval + Quick Reassurance */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
             <HeartHandshake className="w-4 h-4 text-emerald-400" />
             Family Messages Waiting for Approval ({pendingFamily.length})
           </h3>
+          {isOfficer && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                value={effectiveReassureNodeId}
+                onChange={(e) => setReassureNodeId(e.target.value)}
+                className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-slate-100"
+              >
+                {nodes.length === 0 ? (
+                  <option value="SLD-001">Rohan Sharma (ALPHA-01)</option>
+                ) : (
+                  nodes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {getSoldierRealName(n.id)} ({n.callsign})
+                    </option>
+                  ))
+                )}
+              </select>
+              <button
+                type="button"
+                onClick={() => onSendFamilyReassurance?.(effectiveReassureNodeId)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Send &quot;He is Alright&quot;
+              </button>
+            </div>
+          )}
         </div>
 
         {pendingFamily.length === 0 ? (
@@ -494,7 +526,7 @@ export default function ResponseView({
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="p-3">Personnel</th>
+                  <th className="p-3">Soldier &amp; Family</th>
                   <th className="p-3">Status</th>
                   <th className="p-3">Message for Family</th>
                   <th className="p-3 text-right">Action</th>
@@ -503,8 +535,11 @@ export default function ResponseView({
               <tbody className="divide-y divide-slate-800">
                 {pendingFamily.map((m) => (
                   <tr key={m.id} className="hover:bg-slate-800/40">
-                    <td className="p-3 text-white font-semibold whitespace-nowrap">
-                      {m.soldier_label}
+                    <td className="p-3 whitespace-nowrap">
+                      <div className="text-white font-semibold">
+                        {m.soldier_name || getSoldierRealName(m.node_id)}
+                      </div>
+                      <div className="text-[11px] text-slate-400">{m.soldier_label}</div>
                     </td>
                     <td className="p-3 whitespace-nowrap">
                       <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-semibold">
