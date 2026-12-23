@@ -7,3 +7,32 @@
     @apply bg-slate-950 text-slate-100;
   }
 }
+
+/* Clean Google-Maps-like styling for Leaflet containers and custom markers */
+.leaflet-container {
+  background: #0b1322;
+  font-family: inherit;
+}
+
+.sentinel-marker-icon {
+  background: transparent;
+  border: none;
+}
+
+.leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.72) !important;
+  color: #94a3b8 !important;
+  font-size: 10px !important;
+  backdrop-filter: blur(4px);
+}
+
+.leaflet-control-attribution a {
+  color: #cbd5e1 !important;
+}
+
+.leaflet-control-scale-line {
+  background: rgba(15, 23, 42, 0.8) !important;
+  border-color: #64748b !important;
+  color: #e2e8f0 !important;
+  font-size: 10px !important;
+}

@@ -7,11 +7,18 @@ import {
   ChevronRight,
   HeartHandshake,
   HeartPulse,
+  MapPin,
   RadioTower,
   ShieldAlert,
   X,
 } from 'lucide-react';
 import InfoTip from './InfoTip.jsx';
+import TerrainMap from './TerrainMap.jsx';
+import {
+  describeSectorPlace,
+  formatLatLon,
+  sectorMetersToLatLon,
+} from '../utils/geo.js';
 
 const TIMELINE_LABELS = {
   TRIGGERED: 'SOS Pressed',
@@ -52,6 +59,7 @@ function formatUnitName(unit) {
 }
 
 export default function ResponseView({
+  snapshot = null,
   sosEvents = [],
   warnings = [],
   nodes = [],
@@ -66,6 +74,7 @@ export default function ResponseView({
 }) {
   const [notes, setNotes] = useState({});
   const [showHistory, setShowHistory] = useState(false);
+  const [focusedNodeId, setFocusedNodeId] = useState(null);
 
   const getNote = (key) => notes[key] || '';
   const setNote = (key, val) => setNotes((prev) => ({ ...prev, [key]: val }));
@@ -74,6 +83,7 @@ export default function ResponseView({
   const openSos = sosEvents.filter((s) => s.status === 'pending' || s.status === 'approved');
   const closedSos = sosEvents.filter((s) => s.status === 'resolved' || s.status === 'rejected');
   const openMissing = missingContacts.filter((m) => m.status !== 'found');
+  const missingNodeIds = openMissing.map((m) => m.node_id);
   const openBreaches = vitalsBreaches.filter((b) => !b.acknowledged_by);
   const breachNodeIds = new Set(openBreaches.map((b) => b.node_id));
   const extraWarnings = warnings.filter((w) => !breachNodeIds.has(w.id));
@@ -83,8 +93,45 @@ export default function ResponseView({
   const topCount = openSos.length + openMissing.length + openBreaches.length + extraWarnings.length;
   const historyCount = closedSos.length + decidedFamily.length;
 
+  const activeFocusId =
+    focusedNodeId ||
+    openSos[0]?.node_id ||
+    openMissing[0]?.node_id ||
+    openBreaches[0]?.node_id ||
+    extraWarnings[0]?.id ||
+    null;
+
+  const renderLocationLine = (nodeId) => {
+    const soldier = nodeMap.get(nodeId);
+    if (!soldier) return null;
+    const pos = sectorMetersToLatLon(soldier.x, soldier.y);
+    return (
+      <button
+        type="button"
+        onClick={() => setFocusedNodeId(nodeId)}
+        className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:text-emerald-200 underline underline-offset-2"
+      >
+        <MapPin className="w-3 h-3 shrink-0" />
+        <span>
+          {describeSectorPlace(soldier.x, soldier.y)} · {formatLatLon(pos.lat, pos.lon)}
+        </span>
+      </button>
+    );
+  };
+
   return (
     <div className="space-y-6">
+      {/* Zoomable Google-Maps-style Incident Terrain Map for Officer & Command */}
+      <TerrainMap
+        mode="patrol"
+        snapshot={snapshot}
+        missingNodeIds={missingNodeIds}
+        selectedNodeId={activeFocusId}
+        onSelectNode={(n) => setFocusedNodeId(n?.id || null)}
+        heightClass="h-[290px]"
+        titleOverride="Response Area Terrain Map · Indus Ridge, Leh, Ladakh"
+      />
+
       {/* Top: Pending SOS & Warnings */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
         <div className="flex items-center justify-between">
@@ -94,7 +141,7 @@ export default function ResponseView({
             <InfoTip text="Active SOS emergencies, overdue check-ins, and vital-sign warnings requiring officer attention." />
           </h3>
           {!isOfficer && (
-            <span className="text-xs text-slate-400">(Officer approval required for actions)</span>
+            <span className="text-xs text-slate-400">Officer sign-in required to approve or resolve</span>
           )}
         </div>
 
@@ -113,7 +160,7 @@ export default function ResponseView({
                   className="rounded-lg border border-rose-500/40 bg-rose-950/25 p-3 space-y-2 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="space-y-0.5">
+                    <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-bold">
                           {isApproved ? 'SOS Dispatched' : 'SOS Emergency'}
@@ -124,13 +171,8 @@ export default function ResponseView({
                         {soldier?.unit && (
                           <span className="text-slate-300">· {formatUnitName(soldier.unit)}</span>
                         )}
-                        <span className="text-slate-500 text-[11px]">Ref: {s.incident_id}</span>
                       </div>
-                      <div className="text-slate-300">
-                        Relay confirmed: {s.acked ? 'Yes' : 'Retrying'} · Radio attempts:{' '}
-                        {s.attempts}
-                        {s.decided_by ? ` · Dispatched by ${s.decided_by}` : ''}
-                      </div>
+                      {renderLocationLine(s.node_id)}
                     </div>
 
                     {isOfficer && s.status === 'pending' && (
@@ -201,7 +243,7 @@ export default function ResponseView({
                   key={`mc-${mc.id}`}
                   className="rounded-lg border border-slate-600/60 bg-slate-950/70 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 text-slate-200 text-[10px] font-bold">
                         <RadioTower className="w-3 h-3" /> No recent contact
@@ -220,6 +262,7 @@ export default function ResponseView({
                       Check-in overdue by {formatDuration(mc.overdue_sec)} (expected{' '}
                       {formatDuration(mc.expected_interval_sec)})
                     </div>
+                    {renderLocationLine(mc.node_id)}
                   </div>
                   {isOfficer && (
                     <div className="flex gap-2">
@@ -257,7 +300,7 @@ export default function ResponseView({
                       : 'border-amber-500/40 bg-amber-950/20'
                   }`}
                 >
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -277,6 +320,7 @@ export default function ResponseView({
                       )}
                     </div>
                     <div className="text-slate-300">{b.reasons}</div>
+                    {renderLocationLine(b.node_id)}
                   </div>
                   {isOfficer && (
                     <button
@@ -296,7 +340,7 @@ export default function ResponseView({
                 key={`warn-${w.id}`}
                 className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
               >
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
                       <AlertTriangle className="w-3 h-3" /> Needs attention
@@ -307,8 +351,8 @@ export default function ResponseView({
                   <div className="text-slate-300">
                     Heart rate {w.heartRate} bpm · Blood oxygen {w.spo2}% · Temp {w.tempC}°C
                   </div>
+                  {renderLocationLine(w.id)}
                 </div>
-                <span className="text-[11px] text-amber-300">Monitoring every 10s</span>
               </div>
             ))}
           </div>
@@ -323,9 +367,6 @@ export default function ResponseView({
             Family Messages Waiting for Approval ({pendingFamily.length})
             <InfoTip text="Location, unit, mission, and medical details are removed. Families only see updates after an officer approves them." />
           </h3>
-          {!isOfficer && (
-            <span className="text-xs text-slate-400">(Officer approval required for actions)</span>
-          )}
         </div>
 
         {pendingFamily.length === 0 ? (

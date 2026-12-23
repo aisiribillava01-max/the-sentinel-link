@@ -402,8 +402,6 @@ export default function App() {
                 onSelectNode={setSelectedNode}
                 onSelectPacketId={setSelectedPacketId}
                 simCfg={simCfg}
-                metrics={metrics}
-                latestSos={latestSos}
                 onSendSimCmd={sendSimCmd}
                 onTriggerSos={triggerSosApi}
                 onTriggerAbnormal={triggerAbnormalApi}
@@ -413,6 +411,7 @@ export default function App() {
 
             {tab === 'gate' && (
               <ResponseView
+                snapshot={snapshot}
                 sosEvents={sosEvents}
                 warnings={(snapshot?.nodes || []).filter((n) => n.status === 'ABNORMAL')}
                 nodes={snapshot?.nodes || []}
