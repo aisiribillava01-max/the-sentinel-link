@@ -29,6 +29,11 @@ export default function App() {
   const [packets, setPackets] = useState([]);
   const [dbNodes, setDbNodes] = useState([]);
   const [sosEvents, setSosEvents] = useState([]);
+  const [missingContacts, setMissingContacts] = useState([]);
+  const [vitalsRules, setVitalsRules] = useState(null);
+  const [vitalsBreaches, setVitalsBreaches] = useState([]);
+  const [devices, setDevices] = useState([]);
+  const [storeForward, setStoreForward] = useState(null);
   const [familyMessages, setFamilyMessages] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [experiments, setExperiments] = useState(null);
@@ -46,6 +51,11 @@ export default function App() {
     setPackets([]);
     setDbNodes([]);
     setSosEvents([]);
+    setMissingContacts([]);
+    setVitalsRules(null);
+    setVitalsBreaches([]);
+    setDevices([]);
+    setStoreForward(null);
     setFamilyMessages([]);
     setAuditLogs([]);
     setExperiments(null);
@@ -67,16 +77,26 @@ export default function App() {
       setFamilyMessages(famRes.messages || []);
 
       if (user.role !== 'family') {
-        const [pktRes, nodeRes, sosRes, audRes, simRes] = await Promise.all([
-          apiFetch('/api/packets?limit=30', { token }),
-          apiFetch('/api/nodes', { token }),
-          apiFetch('/api/sos', { token }),
-          apiFetch('/api/audit?limit=60', { token }),
-          apiFetch('/api/sim/state', { token }),
-        ]);
+        const [pktRes, nodeRes, sosRes, mcRes, vitRes, devRes, sfRes, audRes, simRes] =
+          await Promise.all([
+            apiFetch('/api/packets?limit=30', { token }),
+            apiFetch('/api/nodes', { token }),
+            apiFetch('/api/sos', { token }),
+            apiFetch('/api/contacts/missing', { token }),
+            apiFetch('/api/vitals/rules', { token }),
+            apiFetch('/api/devices', { token }),
+            apiFetch('/api/store-forward', { token }),
+            apiFetch('/api/audit?limit=60', { token }),
+            apiFetch('/api/sim/state', { token }),
+          ]);
         setPackets(pktRes.packets || []);
         setDbNodes(nodeRes.nodes || []);
         setSosEvents(sosRes.sosEvents || []);
+        setMissingContacts(mcRes.missingContacts || []);
+        setVitalsRules(vitRes.rules || null);
+        setVitalsBreaches(vitRes.breaches || []);
+        setDevices(devRes.devices || []);
+        setStoreForward(sfRes || null);
         setAuditLogs(audRes.logs || []);
         setSnapshot(simRes.snapshot || null);
       }
@@ -116,7 +136,20 @@ export default function App() {
           setFamilyNetStatus(msg.data?.networkStatus || null);
         } else if (msg.type === 'FAMILY_MESSAGE_RELEASED') {
           setFamilyMessages((prev) => [msg.data, ...prev.filter((m) => m.id !== msg.data.id)]);
-        } else if (['UPLINK_RECEIVED', 'PACKET_INGESTED', 'SOS_CREATED', 'SOS_UPDATED'].includes(msg.type)) {
+        } else if (
+          [
+            'UPLINK_RECEIVED',
+            'PACKET_INGESTED',
+            'SOS_CREATED',
+            'SOS_UPDATED',
+            'CONTACT_MISSING',
+            'CONTACT_RESTORED',
+            'CONTACT_UPDATED',
+            'VITALS_BREACH',
+            'VITALS_RULES_UPDATED',
+            'DEVICE_REGISTRY_UPDATED',
+          ].includes(msg.type)
+        ) {
           setWsFeed((prev) => [
             { id: `${Date.now()}-${Math.random()}`, ts: new Date().toLocaleTimeString(), ...msg },
             ...prev.slice(0, 14),
@@ -170,13 +203,13 @@ export default function App() {
     }
   }
 
-  async function decideSos(id, decision) {
+  async function decideSos(id, decision, note = '') {
     setActionError('');
     try {
       await apiFetch(`/api/sos/${id}/decision`, {
         token,
         method: 'POST',
-        body: { decision },
+        body: { decision, note: note || undefined },
       });
       await refreshData();
     } catch (err) {
@@ -198,6 +231,101 @@ export default function App() {
     }
   }
 
+  async function decideMissingContact(id, decision, note = '') {
+    setActionError('');
+    try {
+      await apiFetch(`/api/contacts/missing/${id}/decision`, {
+        token,
+        method: 'POST',
+        body: { decision, note: note || undefined },
+      });
+      await refreshData();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
+  async function toggleNodeSilence(nodeId, silent) {
+    setActionError('');
+    try {
+      await apiFetch('/api/sim/node-silence', {
+        token,
+        method: 'POST',
+        body: { nodeId, silent },
+      });
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
+  async function triggerAbnormalApi(nodeId) {
+    setActionError('');
+    try {
+      await apiFetch('/api/sim/abnormal', {
+        token,
+        method: 'POST',
+        body: { nodeId },
+      });
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
+  async function saveVitalsRules(patch) {
+    setActionError('');
+    try {
+      const res = await apiFetch('/api/vitals/rules', {
+        token,
+        method: 'PUT',
+        body: patch,
+      });
+      setVitalsRules(res.rules);
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
+  async function ackVitalsBreach(id) {
+    setActionError('');
+    try {
+      await apiFetch(`/api/vitals/breaches/${id}/ack`, {
+        token,
+        method: 'POST',
+      });
+      await refreshData();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
+  async function registerNewDevice(payload) {
+    setActionError('');
+    try {
+      await apiFetch('/api/devices', {
+        token,
+        method: 'POST',
+        body: payload,
+      });
+      await refreshData();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
+  async function setDeviceStatus(nodeId, status) {
+    setActionError('');
+    try {
+      await apiFetch(`/api/devices/${encodeURIComponent(nodeId)}`, {
+        token,
+        method: 'PATCH',
+        body: { status },
+      });
+      await refreshData();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
   if (!auth) {
     return <LoginView onLogin={handleLogin} />;
   }
@@ -205,7 +333,11 @@ export default function App() {
   const metrics = snapshot?.metrics || {};
   const simCfg = snapshot?.config || {};
   const pendingSosCount = sosEvents.filter((s) => s.status === 'pending').length;
+  const pendingMissingCount = missingContacts.filter((m) => m.status === 'missing').length;
+  const pendingBreachCount = vitalsBreaches.filter((b) => !b.acknowledged_by).length;
   const pendingFamCount = familyMessages.filter((m) => m.approval_status === 'pending').length;
+  const pendingActionCount =
+    pendingSosCount + pendingMissingCount + pendingBreachCount + pendingFamCount;
   const inspectedPacket = packets.find((p) => p.packet_id === selectedPacketId) || packets[0] || null;
   const latestSos = sosEvents[0] || null;
   const isConnected =
@@ -224,7 +356,7 @@ export default function App() {
         isFamily={isFamily}
         tab={tab}
         onSelectTab={setTab}
-        pendingCount={pendingSosCount + pendingFamCount}
+        pendingCount={pendingActionCount}
         onLogout={handleLogout}
       />
 
@@ -253,13 +385,19 @@ export default function App() {
               <FamilyPortal messages={familyMessages} />
             ) : (
               <>
-                <KpiStrip snapshot={snapshot} metrics={metrics} dbNodes={dbNodes} />
+                <KpiStrip
+                  snapshot={snapshot}
+                  metrics={metrics}
+                  dbNodes={dbNodes}
+                  missingContacts={missingContacts}
+                />
 
             {tab === 'tactical' && (
               <TacticalView
                 snapshot={snapshot}
                 packets={packets}
                 dbNodes={dbNodes}
+                missingContacts={missingContacts}
                 selectedNode={selectedNode}
                 onSelectNode={setSelectedNode}
                 onSelectPacketId={setSelectedPacketId}
@@ -268,6 +406,8 @@ export default function App() {
                 latestSos={latestSos}
                 onSendSimCmd={sendSimCmd}
                 onTriggerSos={triggerSosApi}
+                onTriggerAbnormal={triggerAbnormalApi}
+                onToggleNodeSilence={toggleNodeSilence}
               />
             )}
 
@@ -276,9 +416,13 @@ export default function App() {
                 sosEvents={sosEvents}
                 warnings={(snapshot?.nodes || []).filter((n) => n.status === 'ABNORMAL')}
                 nodes={snapshot?.nodes || []}
+                missingContacts={missingContacts}
+                vitalsBreaches={vitalsBreaches}
                 familyMessages={familyMessages}
                 isOfficer={isOfficer}
                 onDecideSos={decideSos}
+                onDecideMissingContact={decideMissingContact}
+                onAckVitalsBreach={ackVitalsBreach}
                 onDecideFamily={decideFamily}
               />
             )}
@@ -289,6 +433,12 @@ export default function App() {
                 inspectedPacket={inspectedPacket}
                 experiments={experiments}
                 auditLogs={auditLogs}
+                devices={devices}
+                vitalsRules={vitalsRules}
+                storeForward={storeForward}
+                onRegisterDevice={registerNewDevice}
+                onSetDeviceStatus={setDeviceStatus}
+                onSaveVitalsRules={saveVitalsRules}
               />
             )}
           </>

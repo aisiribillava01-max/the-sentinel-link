@@ -1,14 +1,17 @@
 import React from 'react';
 import InfoTip from './InfoTip.jsx';
 
-export default function KpiStrip({ snapshot, metrics = {}, dbNodes = [] }) {
+export default function KpiStrip({ snapshot, metrics = {}, dbNodes = [], missingContacts = [] }) {
   const liveNodes = snapshot?.nodes || [];
   const gateways = snapshot?.gateways || [];
   const dbNodeMap = new Map(dbNodes.map((n) => [n.node_id, n]));
+  const missingIds = new Set(
+    missingContacts.filter((m) => m.status !== 'found').map((m) => m.node_id)
+  );
 
   const totalSoldiers = liveNodes.length;
   const missingCount = liveNodes.filter(
-    (n) => n.radioSilent || dbNodeMap.get(n.id)?.contact_status === 'MISSING'
+    (n) => n.radioSilent || missingIds.has(n.id) || dbNodeMap.get(n.id)?.contact_status === 'MISSING'
   ).length;
   const reportingCount = Math.max(0, totalSoldiers - missingCount);
 
@@ -74,7 +77,9 @@ export default function KpiStrip({ snapshot, metrics = {}, dbNodes = [] }) {
       tip: 'Percentage of sent patrol messages delivered cleanly without radio loss or interference.',
       value: hasDeliveryData ? `${(metrics.der * 100).toFixed(1)}%` : '—',
       sub: hasDeliveryData
-        ? `${deliveredPackets} of ${generatedPackets} delivered`
+        ? `${deliveredPackets} of ${generatedPackets} delivered${
+            metrics.bufferedQueueSize > 0 ? ` · ${metrics.bufferedQueueSize} queued` : ''
+          }`
         : 'No messages sent yet',
     },
   ];

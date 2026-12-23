@@ -6,7 +6,13 @@ import InfoTip from './InfoTip.jsx';
  * Coordinates: lengthM = 1000 m (horizontal Y-axis for wide view), widthM = 200 m (vertical X-axis).
  * Renders soldiers, UAV + fixed tower gateways, and recent RF link lines with RSSI labels.
  */
-export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSelectNode }) {
+export default function FieldMap({
+  snapshot,
+  packets = [],
+  missingNodeIds = [],
+  selectedNodeId,
+  onSelectNode,
+}) {
   if (!snapshot) {
     return (
       <div className="h-64 rounded-xl border border-slate-800 bg-slate-900/50 flex items-center justify-center text-slate-400 text-sm">
@@ -232,9 +238,12 @@ export default function FieldMap({ snapshot, packets = [], selectedNodeId, onSel
             const cx = toSvgX(node.y);
             const cy = toSvgY(node.x);
             const isSelected = node.id === selectedNodeId;
+            const isMissing = missingNodeIds.includes(node.id) || Boolean(node.radioSilent);
             const color =
               node.status === 'SOS'
                 ? '#f43f5e'
+                : isMissing
+                ? '#64748b'
                 : node.status === 'ABNORMAL'
                 ? '#f59e0b'
                 : '#10b981';

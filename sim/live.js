@@ -7,6 +7,7 @@
 import dotenv from 'dotenv';
 import { createSimulation, DEFAULT_CONFIG } from './core.js';
 import { encryptPayload, getMasterKeyBuffer } from '../server/crypto.js';
+import { deriveDefaultDevEui } from '../server/registry.js';
 
 dotenv.config();
 
@@ -32,6 +33,7 @@ function initLiveSim() {
     normalIntervalSec: liveCfg.normalIntervalSec,
     emergencyIntervalSec: liveCfg.emergencyIntervalSec,
     sosAckRetransmit: liveCfg.sosAckRetransmit,
+    storeAndForward: liveCfg.storeAndForward ?? true,
     redundantGateway: liveCfg.redundantGateway,
     abnormalVitalProbPerHour: liveCfg.abnormalVitalProbPerHour,
     autoSosProbPerHour: liveCfg.autoSosProbPerHour,
@@ -67,6 +69,7 @@ function handleResolvedPacket({ packet, acked, survivingReceptions, simTimeSec }
       body: JSON.stringify({
         packetId: packet.packetId,
         nodeId: packet.nodeId,
+        devEui: deriveDefaultDevEui(packet.nodeId),
         callsign: packet.callsign,
         unit: packet.unit,
         seq: packet.seq,
@@ -79,6 +82,9 @@ function handleResolvedPacket({ packet, acked, survivingReceptions, simTimeSec }
         incidentId: packet.incidentId,
         acked,
         attempts: packet.sosAttempt || 1,
+        buffered: Boolean(packet.forwardedFromBuffer),
+        originSimTimeSec: packet.originSimTimeSec ?? null,
+        forwardDelaySec: packet.forwardDelaySec ?? 0,
         simTimeSec: Number(simTimeSec.toFixed(2)),
         gatewayId: rec.gatewayId,
         gatewayType: rec.gatewayType,
@@ -105,6 +111,14 @@ function applyCommand(cmd) {
         ? sim.nodes.findIndex((n) => n.id === cmd.nodeId)
         : Math.floor(Math.random() * sim.nodes.length);
       if (idx >= 0) sim.triggerAbnormalVitalsOnNode(idx);
+      break;
+    }
+    case 'resolve_sos': {
+      if (cmd.nodeId) sim.resolveSosOnNode(cmd.nodeId);
+      break;
+    }
+    case 'set_node_silent': {
+      if (cmd.nodeId) sim.setNodeRadioSilent(cmd.nodeId, Boolean(cmd.silent));
       break;
     }
     case 'set_options':

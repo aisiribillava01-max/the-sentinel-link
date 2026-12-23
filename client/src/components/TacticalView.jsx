@@ -42,11 +42,11 @@ function getLinkQuality(rssiDbm, sf) {
   return { label: 'Weak', cls: 'bg-slate-700 text-slate-300' };
 }
 
-function getSoldierStatus(node, dbNode) {
+function getSoldierStatus(node, dbNode, isMissing) {
   if (node?.status === 'SOS') {
     return { label: 'SOS', cls: 'bg-rose-500/20 text-rose-300' };
   }
-  if (node?.radioSilent || dbNode?.contact_status === 'MISSING') {
+  if (node?.radioSilent || isMissing || dbNode?.contact_status === 'MISSING') {
     return { label: 'No recent contact', cls: 'bg-slate-700/80 text-slate-300' };
   }
   if (node?.status === 'ABNORMAL' || dbNode?.last_status === 'ABNORMAL') {
@@ -59,6 +59,7 @@ export default function TacticalView({
   snapshot,
   packets,
   dbNodes = [],
+  missingContacts = [],
   selectedNode,
   onSelectNode,
   onSelectPacketId,
@@ -67,12 +68,18 @@ export default function TacticalView({
   latestSos,
   onSendSimCmd,
   onTriggerSos,
+  onTriggerAbnormal,
+  onToggleNodeSilence,
 }) {
   const [simControlsOpen, setSimControlsOpen] = useState(false);
   const [sosTargetId, setSosTargetId] = useState('');
 
   const liveNodes = snapshot?.nodes || [];
   const dbNodeMap = new Map(dbNodes.map((n) => [n.node_id, n]));
+  const missingNodeIds = missingContacts
+    .filter((m) => m.status !== 'found')
+    .map((m) => m.node_id);
+  const missingSet = new Set(missingNodeIds);
   const latestPktByNode = new Map();
   for (const p of packets) {
     if (!latestPktByNode.has(p.node_id)) {
@@ -83,6 +90,7 @@ export default function TacticalView({
   const rosterRows = liveNodes.map((node) => {
     const dbNode = dbNodeMap.get(node.id);
     const pkt = latestPktByNode.get(node.id);
+    const isMissing = missingSet.has(node.id);
     const bestReception = pkt?.receptions?.length
       ? pkt.receptions.reduce((a, b) => (b.rssi_dbm > a.rssi_dbm ? b : a))
       : null;
@@ -92,7 +100,8 @@ export default function TacticalView({
       dbNode,
       pkt,
       rssiDbm,
-      statusInfo: getSoldierStatus(node, dbNode),
+      isMissing,
+      statusInfo: getSoldierStatus(node, dbNode, isMissing),
       lastHeard: formatLastHeard(dbNode?.last_seen_at || pkt?.received_at),
       quality: getLinkQuality(rssiDbm, node.sf),
     };
@@ -103,12 +112,14 @@ export default function TacticalView({
       (r) =>
         r.node.status === 'SOS' ||
         r.node.status === 'ABNORMAL' ||
-        r.dbNode?.last_status === 'ABNORMAL'
+        r.dbNode?.last_status === 'ABNORMAL' ||
+        r.isMissing ||
+        r.node.radioSilent
     )
     .sort((a, b) => {
-      const aRank = a.node.status === 'SOS' ? 0 : 1;
-      const bRank = b.node.status === 'SOS' ? 0 : 1;
-      if (aRank !== bRank) return aRank - bRank;
+      const rank = (r) => (r.node.status === 'SOS' ? 0 : r.node.status === 'ABNORMAL' ? 1 : 2);
+      const diff = rank(a) - rank(b);
+      if (diff !== 0) return diff;
       return (a.node.callsign || a.node.id).localeCompare(b.node.callsign || b.node.id);
     });
 
@@ -129,6 +140,7 @@ export default function TacticalView({
           <FieldMap
             snapshot={snapshot}
             packets={packets}
+            missingNodeIds={missingNodeIds}
             selectedNodeId={selectedNode?.id}
             onSelectNode={onSelectNode}
           />
@@ -209,6 +221,12 @@ export default function TacticalView({
                 <div className="text-slate-200 font-semibold">{activeDetails.lastHeard}</div>
               </div>
             </div>
+            {activeDetails.node.bufferedCount > 0 && (
+              <div className="px-2.5 py-1.5 rounded bg-cyan-950/40 border border-cyan-500/30 text-cyan-200 text-[11px]">
+                Offline queue: {activeDetails.node.bufferedCount} message(s) stored on radio waiting
+                for gateway contact.
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -355,9 +373,16 @@ export default function TacticalView({
                   <td className="p-2.5 text-white font-semibold">{node.callsign}</td>
                   <td className="p-2.5 text-slate-300">{node.unit}</td>
                   <td className="p-2.5">
-                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusInfo.cls}`}>
-                      {statusInfo.label}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusInfo.cls}`}>
+                        {statusInfo.label}
+                      </span>
+                      {node.bufferedCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px]">
+                          {node.bufferedCount} queued
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="p-2.5 text-slate-300">{lastHeard}</td>
                   <td className="p-2.5 text-slate-200 font-mono">{node.heartRate} bpm</td>
@@ -414,7 +439,7 @@ export default function TacticalView({
 
               <div className="rounded-lg border border-slate-800 bg-slate-950 p-3 space-y-2">
                 <label className="block text-[11px] font-medium text-slate-300">
-                  Simulate emergency SOS
+                  Test patrol &amp; emergency scenarios
                 </label>
                 <div className="flex items-center gap-2">
                   <select
@@ -442,6 +467,30 @@ export default function TacticalView({
                     <Zap className="w-3.5 h-3.5" />
                     Trigger SOS
                   </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={!effectiveSosTarget}
+                    onClick={() => onTriggerAbnormal?.(effectiveSosTarget || null)}
+                    className="px-2.5 py-1 rounded bg-amber-600/80 hover:bg-amber-500 disabled:opacity-40 text-white font-medium"
+                  >
+                    Simulate vitals warning
+                  </button>
+                  {(() => {
+                    const targetObj = liveNodes.find((n) => n.id === effectiveSosTarget);
+                    const silent = Boolean(targetObj?.radioSilent);
+                    return (
+                      <button
+                        type="button"
+                        disabled={!effectiveSosTarget}
+                        onClick={() => onToggleNodeSilence?.(effectiveSosTarget, !silent)}
+                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-medium"
+                      >
+                        {silent ? 'Restore radio' : 'Cut radio'}
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -543,6 +592,12 @@ export default function TacticalView({
                     active: simCfg.sosAckRetransmit,
                     toggle: { sosAckRetransmit: !simCfg.sosAckRetransmit },
                     onClass: 'bg-cyan-600/25 border-cyan-400 text-cyan-200',
+                  },
+                  {
+                    label: 'Offline store-and-forward',
+                    active: simCfg.storeAndForward ?? true,
+                    toggle: { storeAndForward: !(simCfg.storeAndForward ?? true) },
+                    onClass: 'bg-sky-600/25 border-sky-400 text-sky-200',
                   },
                 ].map((btn) => (
                   <button
