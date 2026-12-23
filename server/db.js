@@ -222,6 +222,20 @@ CREATE TABLE IF NOT EXISTS audit_log (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS rescue_assignments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target_node_id TEXT NOT NULL,
+  incident_id TEXT,
+  rescue_node_id TEXT NOT NULL,
+  rescue_callsign TEXT NOT NULL,
+  distance_m REAL,
+  condition_summary TEXT,
+  assigned_by TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'dispatched' CHECK(status IN ('dispatched', 'completed', 'cancelled')),
+  assigned_at TEXT NOT NULL DEFAULT (datetime('now')),
+  completed_at TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_uplinks_node_time ON uplinks(node_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_receptions_packet ON gateway_receptions(packet_id);
 CREATE INDEX IF NOT EXISTS idx_sos_timeline_incident ON sos_timeline(incident_id, id ASC);
@@ -231,6 +245,7 @@ CREATE INDEX IF NOT EXISTS idx_store_forward_time ON store_forward_log(id DESC);
 CREATE INDEX IF NOT EXISTS idx_device_registry_node ON device_registry(node_id);
 CREATE INDEX IF NOT EXISTS idx_messages_approval ON messages(approval_status, id DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_log(id DESC);
+CREATE INDEX IF NOT EXISTS idx_rescue_target ON rescue_assignments(target_node_id, id DESC);
 `;
 
 const SAFE_ALTER_COLUMNS = [

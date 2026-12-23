@@ -45,6 +45,7 @@ export default function TerrainMap({
   snapshot = null,
   packets = [],
   missingNodeIds = [],
+  rescueAssignments = [],
   selectedNodeId = null,
   onSelectNode,
   heightClass = 'h-[400px]',
@@ -233,6 +234,29 @@ export default function TerrainMap({
       }
     }
 
+    // Active rescue team route lines (rescue responder -> distressed soldier)
+    const activeRescues = (rescueAssignments || []).filter((r) => r.status === 'dispatched');
+    const activeRescueIds = new Set(activeRescues.map((r) => r.rescue_node_id));
+    for (const r of activeRescues) {
+      const targetNode = nodes.find((n) => n.id === r.target_node_id);
+      const rescueNode = nodes.find((n) => n.id === r.rescue_node_id);
+      if (!targetNode || !rescueNode) continue;
+      const pStart = sectorMetersToLatLon(rescueNode.x, rescueNode.y, rescueNode.id);
+      const pEnd = sectorMetersToLatLon(targetNode.x, targetNode.y, targetNode.id);
+      L.polyline(
+        [
+          [pStart.lat, pStart.lon],
+          [pEnd.lat, pEnd.lon],
+        ],
+        {
+          color: '#34d399',
+          weight: 3.5,
+          opacity: 0.95,
+          dashArray: '7 5',
+        }
+      ).addTo(overlay);
+    }
+
     // Gateway markers
     for (const gw of gateways) {
       const pos = sectorMetersToLatLon(gw.x, gw.y);
@@ -263,6 +287,7 @@ export default function TerrainMap({
       const pos = sectorMetersToLatLon(node.x, node.y, node.id);
       const isSelected = node.id === selectedNodeId;
       const isMissing = missingNodeIds.includes(node.id) || Boolean(node.radioSilent);
+      const isRescueUnit = activeRescueIds.has(node.id);
       const color =
         node.status === 'SOS'
           ? '#f43f5e'
@@ -270,14 +295,21 @@ export default function TerrainMap({
           ? '#64748b'
           : node.status === 'ABNORMAL'
           ? '#f59e0b'
+          : isRescueUnit
+          ? '#34d399'
           : '#10b981';
-      const size = node.status === 'SOS' ? 16 : isSelected ? 15 : 12;
+      const size = node.status === 'SOS' ? 16 : isSelected ? 15 : isRescueUnit ? 14 : 12;
       const ring =
         node.status === 'SOS'
           ? 'box-shadow:0 0 0 6px rgba(244,63,94,0.32),0 2px 6px rgba(0,0,0,0.55);'
+          : isRescueUnit
+          ? 'box-shadow:0 0 0 5px rgba(52,211,153,0.4),0 2px 6px rgba(0,0,0,0.55);'
           : isSelected
           ? 'box-shadow:0 0 0 4px rgba(255,255,255,0.65),0 2px 6px rgba(0,0,0,0.55);'
           : 'box-shadow:0 2px 6px rgba(0,0,0,0.5);';
+      const labelText = isRescueUnit
+        ? `${node.callsign || node.id} · RESCUE`
+        : node.callsign || node.id;
 
       const soldierIcon = L.divIcon({
         className: 'sentinel-marker-icon',
@@ -285,9 +317,13 @@ export default function TerrainMap({
           <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);cursor:pointer;">
             <div style="width:${size}px;height:${size}px;border-radius:9999px;background:${color};border:2px solid #ffffff;${ring}"></div>
             <div style="margin-top:2px;padding:1px 5px;border-radius:4px;background:${
-              isSelected ? 'rgba(16,185,129,0.95)' : 'rgba(15,23,42,0.86)'
+              isRescueUnit
+                ? 'rgba(5,150,105,0.95)'
+                : isSelected
+                ? 'rgba(16,185,129,0.95)'
+                : 'rgba(15,23,42,0.86)'
             };color:#ffffff;font-size:10px;font-weight:700;white-space:nowrap;border:1px solid rgba(255,255,255,0.22);">
-              ${escapeHtml(node.callsign || node.id)}
+              ${escapeHtml(labelText)}
             </div>
           </div>
         `,
@@ -297,7 +333,7 @@ export default function TerrainMap({
       const marker = L.marker([pos.lat, pos.lon], { icon: soldierIcon }).addTo(overlay);
       marker.on('click', () => onSelectNode?.(node));
     }
-  }, [mode, snapshot, packets, missingNodeIds, selectedNodeId, onSelectNode, areaWidth, areaLength]);
+  }, [mode, snapshot, packets, missingNodeIds, rescueAssignments, selectedNodeId, onSelectNode, areaWidth, areaLength]);
 
   // Smoothly focus map when a new soldier is selected
   useEffect(() => {

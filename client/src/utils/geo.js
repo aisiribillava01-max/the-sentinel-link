@@ -93,3 +93,108 @@ export function formatLatLon(lat, lon) {
   const ew = lon >= 0 ? 'E' : 'W';
   return `${Math.abs(lat).toFixed(5)}° ${ns}, ${Math.abs(lon).toFixed(5)}° ${ew}`;
 }
+
+export function distanceMetersLatLon(a, b) {
+  if (!a || !b) return Infinity;
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const sinDLat = Math.sin(dLat / 2);
+  const sinDLon = Math.sin(dLon / 2);
+  const h = sinDLat * sinDLat + Math.cos(lat1) * Math.cos(lat2) * sinDLon * sinDLon;
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+export function formatDistance(meters) {
+  if (typeof meters !== 'number' || !Number.isFinite(meters)) return '—';
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(2)} km`;
+}
+
+export function findNearbyRescuers(targetNode, allNodes = [], missingNodeIds = [], limit = 4) {
+  if (!targetNode || !Array.isArray(allNodes)) return [];
+  const missingSet = new Set(missingNodeIds);
+  const targetGeo = sectorMetersToLatLon(targetNode.x, targetNode.y, targetNode.id);
+
+  return allNodes
+    .filter(
+      (n) =>
+        n.id !== targetNode.id &&
+        n.status !== 'SOS' &&
+        n.status !== 'ABNORMAL' &&
+        !n.radioSilent &&
+        !missingSet.has(n.id)
+    )
+    .map((cand) => {
+      const geo = sectorMetersToLatLon(cand.x, cand.y, cand.id);
+      const distM = distanceMetersLatLon(targetGeo, geo);
+      return {
+        node: cand,
+        distanceM: Math.round(distM),
+        distanceLabel: formatDistance(distM),
+        place: describeSectorPlace(cand.x, cand.y, cand.id),
+      };
+    })
+    .sort((a, b) => a.distanceM - b.distanceM)
+    .slice(0, limit);
+}
+
+export function assessSoldierCondition(node, { isMissing = false, breachSeverity = null } = {}) {
+  if (!node) {
+    return {
+      severity: isMissing ? 'Overdue' : 'Unknown',
+      summary: isMissing ? 'Radio contact lost — check-in overdue' : 'Awaiting vital signs',
+      findings: [],
+    };
+  }
+
+  const findings = [];
+  if (node.heartRate >= 145) findings.push('Severe tachycardia (high heart rate)');
+  else if (node.heartRate >= 115) findings.push('Elevated heart rate');
+  else if (node.heartRate > 0 && node.heartRate < 50) findings.push('Bradycardia (low heart rate)');
+
+  if (node.spo2 > 0 && node.spo2 <= 87) findings.push('Severe hypoxia (low oxygen)');
+  else if (node.spo2 > 0 && node.spo2 <= 93) findings.push('Low blood oxygen');
+
+  if (node.tempC >= 39.0) findings.push('High fever / heat stress');
+  else if (node.tempC >= 37.8) findings.push('Mild fever');
+  else if (node.tempC > 0 && node.tempC <= 35.5) findings.push('Hypothermia risk (low temp)');
+
+  if (isMissing || node.radioSilent) {
+    return {
+      severity: 'Overdue',
+      summary:
+        findings.length > 0
+          ? `Contact lost · ${findings.join(', ')}`
+          : 'Radio contact lost — last known vitals stable',
+      findings,
+    };
+  }
+
+  if (node.status === 'SOS' || breachSeverity === 'CRITICAL') {
+    return {
+      severity: 'Critical',
+      summary:
+        findings.length > 0
+          ? findings.join(' · ')
+          : 'Emergency SOS active — urgent medical triage',
+      findings,
+    };
+  }
+
+  if (node.status === 'ABNORMAL' || findings.length > 0) {
+    return {
+      severity: 'Warning',
+      summary: findings.length > 0 ? findings.join(' · ') : 'Abnormal vital reading detected',
+      findings,
+    };
+  }
+
+  return {
+    severity: 'Stable',
+    summary: 'Stable — vital signs within normal range',
+    findings: [],
+  };
+}

@@ -5,6 +5,7 @@ export default function FieldMap({
   snapshot,
   packets = [],
   missingNodeIds = [],
+  rescueAssignments = [],
   selectedNodeId,
   onSelectNode,
 }) {
@@ -20,6 +21,7 @@ export default function FieldMap({
         snapshot={snapshot}
         packets={packets}
         missingNodeIds={missingNodeIds}
+        rescueAssignments={rescueAssignments}
         selectedNodeId={selectedNodeId}
         onSelectNode={onSelectNode}
         heightClass="h-[410px]"

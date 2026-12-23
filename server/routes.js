@@ -516,6 +516,98 @@ export function createApiRouter({ db, wsHub, resultsDir }) {
     }
   });
 
+  // --- Rescue Team Assignments ---
+  router.get('/rescue', requireAuth, requireRole('command', 'officer'), (_req, res) => {
+    const rescueAssignments = db
+      .prepare('SELECT * FROM rescue_assignments ORDER BY id DESC LIMIT 100')
+      .all();
+    res.json({ rescueAssignments });
+  });
+
+  router.post('/rescue/dispatch', requireAuth, requireRole('officer'), (req, res) => {
+    const {
+      targetNodeId,
+      rescueNodeId,
+      rescueCallsign,
+      distanceM = null,
+      incidentId = null,
+      conditionSummary = null,
+    } = req.body || {};
+
+    if (!targetNodeId || !rescueNodeId) {
+      return res.status(400).json({ error: 'targetNodeId and rescueNodeId are required' });
+    }
+    if (targetNodeId === rescueNodeId) {
+      return res.status(400).json({ error: 'A soldier cannot be assigned as their own rescue team' });
+    }
+
+    const label = rescueCallsign || rescueNodeId;
+    const result = db
+      .prepare(
+        `INSERT INTO rescue_assignments (
+           target_node_id, incident_id, rescue_node_id, rescue_callsign,
+           distance_m, condition_summary, assigned_by, status
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'dispatched')`
+      )
+      .run(
+        targetNodeId,
+        incidentId || null,
+        rescueNodeId,
+        label,
+        distanceM != null ? Number(distanceM) : null,
+        conditionSummary || null,
+        req.user.username
+      );
+
+    if (incidentId) {
+      writeSosTimeline(db, {
+        incidentId,
+        eventType: 'RESCUE_DISPATCHED',
+        username: req.user.username,
+        role: req.user.role,
+        details: { rescueNodeId, rescueCallsign: label, distanceM },
+      });
+    }
+
+    writeAuditLog(db, {
+      username: req.user.username,
+      role: req.user.role,
+      action: 'RESCUE_TEAM_DISPATCHED',
+      targetType: 'rescue',
+      targetId: targetNodeId,
+      details: { rescueNodeId, rescueCallsign: label, distanceM, incidentId },
+    });
+
+    const created = db
+      .prepare('SELECT * FROM rescue_assignments WHERE id = ?')
+      .get(Number(result.lastInsertRowid));
+    wsHub.broadcast('RESCUE_DISPATCHED', created, { roles: ['command', 'officer'] });
+    return res.status(201).json({ rescue: created });
+  });
+
+  router.post('/rescue/:id/complete', requireAuth, requireRole('officer'), (req, res) => {
+    const existing = db.prepare('SELECT * FROM rescue_assignments WHERE id = ?').get(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Rescue assignment not found' });
+    }
+    db.prepare(
+      "UPDATE rescue_assignments SET status = 'completed', completed_at = datetime('now') WHERE id = ?"
+    ).run(req.params.id);
+
+    writeAuditLog(db, {
+      username: req.user.username,
+      role: req.user.role,
+      action: 'RESCUE_TEAM_COMPLETED',
+      targetType: 'rescue',
+      targetId: existing.target_node_id,
+      details: { rescueId: existing.id, rescueNodeId: existing.rescue_node_id },
+    });
+
+    const updated = db.prepare('SELECT * FROM rescue_assignments WHERE id = ?').get(req.params.id);
+    wsHub.broadcast('RESCUE_UPDATED', updated, { roles: ['command', 'officer'] });
+    return res.json({ rescue: updated });
+  });
+
   // --- Audit Log ---
   router.get('/audit', requireAuth, requireRole('command', 'officer'), (req, res) => {
     const limit = Math.min(Number(req.query.limit) || 80, 300);

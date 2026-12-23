@@ -32,6 +32,7 @@ export default function App() {
   const [missingContacts, setMissingContacts] = useState([]);
   const [vitalsRules, setVitalsRules] = useState(null);
   const [vitalsBreaches, setVitalsBreaches] = useState([]);
+  const [rescueAssignments, setRescueAssignments] = useState([]);
   const [devices, setDevices] = useState([]);
   const [storeForward, setStoreForward] = useState(null);
   const [familyMessages, setFamilyMessages] = useState([]);
@@ -54,6 +55,7 @@ export default function App() {
     setMissingContacts([]);
     setVitalsRules(null);
     setVitalsBreaches([]);
+    setRescueAssignments([]);
     setDevices([]);
     setStoreForward(null);
     setFamilyMessages([]);
@@ -77,13 +79,14 @@ export default function App() {
       setFamilyMessages(famRes.messages || []);
 
       if (user.role !== 'family') {
-        const [pktRes, nodeRes, sosRes, mcRes, vitRes, devRes, sfRes, audRes, simRes] =
+        const [pktRes, nodeRes, sosRes, mcRes, vitRes, rescueRes, devRes, sfRes, audRes, simRes] =
           await Promise.all([
             apiFetch('/api/packets?limit=30', { token }),
             apiFetch('/api/nodes', { token }),
             apiFetch('/api/sos', { token }),
             apiFetch('/api/contacts/missing', { token }),
             apiFetch('/api/vitals/rules', { token }),
+            apiFetch('/api/rescue', { token }),
             apiFetch('/api/devices', { token }),
             apiFetch('/api/store-forward', { token }),
             apiFetch('/api/audit?limit=60', { token }),
@@ -95,6 +98,7 @@ export default function App() {
         setMissingContacts(mcRes.missingContacts || []);
         setVitalsRules(vitRes.rules || null);
         setVitalsBreaches(vitRes.breaches || []);
+        setRescueAssignments(rescueRes.rescueAssignments || []);
         setDevices(devRes.devices || []);
         setStoreForward(sfRes || null);
         setAuditLogs(audRes.logs || []);
@@ -148,6 +152,8 @@ export default function App() {
             'VITALS_BREACH',
             'VITALS_RULES_UPDATED',
             'DEVICE_REGISTRY_UPDATED',
+            'RESCUE_DISPATCHED',
+            'RESCUE_UPDATED',
           ].includes(msg.type)
         ) {
           setWsFeed((prev) => [
@@ -298,6 +304,33 @@ export default function App() {
     }
   }
 
+  async function dispatchRescueTeam(payload) {
+    setActionError('');
+    try {
+      await apiFetch('/api/rescue/dispatch', {
+        token,
+        method: 'POST',
+        body: payload,
+      });
+      await refreshData();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
+  async function completeRescueTeam(id) {
+    setActionError('');
+    try {
+      await apiFetch(`/api/rescue/${id}/complete`, {
+        token,
+        method: 'POST',
+      });
+      await refreshData();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
   async function registerNewDevice(payload) {
     setActionError('');
     try {
@@ -398,6 +431,7 @@ export default function App() {
                 packets={packets}
                 dbNodes={dbNodes}
                 missingContacts={missingContacts}
+                rescueAssignments={rescueAssignments}
                 selectedNode={selectedNode}
                 onSelectNode={setSelectedNode}
                 onSelectPacketId={setSelectedPacketId}
@@ -417,11 +451,14 @@ export default function App() {
                 nodes={snapshot?.nodes || []}
                 missingContacts={missingContacts}
                 vitalsBreaches={vitalsBreaches}
+                rescueAssignments={rescueAssignments}
                 familyMessages={familyMessages}
                 isOfficer={isOfficer}
                 onDecideSos={decideSos}
                 onDecideMissingContact={decideMissingContact}
                 onAckVitalsBreach={ackVitalsBreach}
+                onDispatchRescue={dispatchRescueTeam}
+                onCompleteRescue={completeRescueTeam}
                 onDecideFamily={decideFamily}
               />
             )}

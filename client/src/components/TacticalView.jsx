@@ -13,7 +13,9 @@ import {
 import FieldMap from './FieldMap.jsx';
 import InfoTip from './InfoTip.jsx';
 import {
+  assessSoldierCondition,
   describeSectorPlace,
+  formatDistance,
   formatLatLon,
   sectorMetersToLatLon,
 } from '../utils/geo.js';
@@ -82,6 +84,7 @@ export default function TacticalView({
   packets,
   dbNodes = [],
   missingContacts = [],
+  rescueAssignments = [],
   selectedNode,
   onSelectNode,
   onSelectPacketId,
@@ -156,6 +159,14 @@ export default function TacticalView({
   const activeDetails = selectedNode
     ? rosterRows.find((r) => r.node.id === selectedNode.id) || null
     : null;
+  const activeRescueForSelected = activeDetails
+    ? rescueAssignments.find(
+        (r) => r.target_node_id === activeDetails.node.id && r.status === 'dispatched'
+      ) || null
+    : null;
+  const selectedCondition = activeDetails
+    ? assessSoldierCondition(activeDetails.node, { isMissing: activeDetails.isMissing })
+    : null;
 
   return (
     <div className="space-y-5">
@@ -166,6 +177,7 @@ export default function TacticalView({
             snapshot={snapshot}
             packets={packets}
             missingNodeIds={missingNodeIds}
+            rescueAssignments={rescueAssignments}
             selectedNodeId={selectedNode?.id}
             onSelectNode={onSelectNode}
           />
@@ -228,6 +240,20 @@ export default function TacticalView({
                 <div className="text-slate-200 font-semibold">{activeDetails.lastHeard}</div>
               </div>
             </div>
+
+            {selectedCondition && (
+              <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px]">
+                <span className="text-slate-400">Condition: </span>
+                <span className="text-slate-200 font-medium">{selectedCondition.summary}</span>
+              </div>
+            )}
+
+            {activeRescueForSelected && (
+              <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-500/40 text-emerald-200 text-[11px] font-medium">
+                Rescue en route: {activeRescueForSelected.rescue_callsign} (
+                {formatDistance(activeRescueForSelected.distance_m)})
+              </div>
+            )}
           </div>
         )}
       </div>
