@@ -187,16 +187,21 @@ export function listFamilyMessages(db, role, user = null) {
           )
           .all();
 
-    return rows.map((row) => ({
-      id: row.id,
-      soldier_label: row.soldier_label,
-      soldier_name: row.soldier_name || getSoldierRealName(row.node_id),
-      is_linked: linkedId ? row.node_id === linkedId : false,
-      status_code: row.status_code,
-      message_text: row.message_text,
-      approved_at: row.approved_at,
-      created_at: row.created_at,
-    }));
+    return rows.map((row) => {
+      const soldierName = row.soldier_name || getSoldierRealName(row.node_id);
+      const rawText = String(row.message_text || '');
+      const cleanText = rawText.replace(/Personnel\s*#\d+/gi, soldierName);
+      return {
+        id: row.id,
+        soldier_label: row.soldier_label,
+        soldier_name: soldierName,
+        is_linked: linkedId ? row.node_id === linkedId : false,
+        status_code: row.status_code,
+        message_text: cleanText,
+        approved_at: row.approved_at,
+        created_at: row.created_at,
+      };
+    });
   }
 
   return db
