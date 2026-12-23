@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Shield, Radio, Lock, AlertTriangle } from 'lucide-react';
 import { apiFetch, checkBackendHealth } from '../api.js';
+import { SOLDIER_REAL_NAMES } from '../utils/geo.js';
+
+const FAMILY_ACCOUNTS = SOLDIER_REAL_NAMES.map((name) => ({
+  name,
+  username: `family_${name.split(' ')[0].toLowerCase()}`,
+}));
 
 const ROLES_INFO = [
   {
@@ -156,6 +162,26 @@ export default function LoginView({ onLogin }) {
                 <p className="text-xs text-slate-300 mt-1">{item.desc}</p>
               </button>
             ))}
+
+            <div className="pt-2 border-t border-slate-800 space-y-1.5">
+              <label className="block text-[11px] font-medium text-sky-300">
+                Or pick a specific soldier&apos;s family login (all {FAMILY_ACCOUNTS.length} soldiers)
+              </label>
+              <select
+                value={username.startsWith('family_') ? username : ''}
+                onChange={(e) => {
+                  if (e.target.value) setUsername(e.target.value);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 text-xs focus:outline-none focus:border-sky-500"
+              >
+                <option value="">Select soldier for private family login...</option>
+                {FAMILY_ACCOUNTS.map((acc) => (
+                  <option key={acc.username} value={acc.username}>
+                    {acc.name} ({acc.username})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
       </div>

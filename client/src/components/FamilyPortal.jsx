@@ -1,6 +1,6 @@
-import React from 'react';
-import { CheckCircle2, HeartHandshake, UserCheck } from 'lucide-react';
-import { getSoldierRealName } from '../utils/geo.js';
+import React, { useMemo, useState } from 'react';
+import { CheckCircle2, HeartHandshake, Search, UserCheck, Users } from 'lucide-react';
+import { SOLDIER_REAL_NAMES, getSoldierRealName } from '../utils/geo.js';
 
 const STATUS_BADGE = {
   SAFE: { label: 'He is Alright · Safe', cls: 'bg-emerald-500/20 text-emerald-300' },
@@ -25,15 +25,50 @@ function formatLocalDateTime(utcTimestamp) {
 
 /**
  * Strictly sanitized family portal.
- * Only renders officer-approved status cards for this family's soldier —
- * never GPS, locations, coordinates, unit, mission, or medical vitals.
+ * Named family logins (family_rohan, etc.) see only their own soldier.
+ * The general family portal login lists all 30 soldiers by name so every family
+ * can check their loved one's reassurance status — never GPS, locations,
+ * coordinates, unit, mission, or medical vitals.
  */
 export default function FamilyPortal({ messages = [], user = null }) {
-  const soldierName = getSoldierRealName(user?.linkedSoldierId || 'SLD-001');
-  const linkedMessages = user?.linkedSoldierId
-    ? messages.filter((m) => m.is_linked || m.soldier_name === soldierName)
-    : messages;
-  const visibleMessages = linkedMessages.length > 0 ? linkedMessages : messages;
+  const isNamedFamilyAccount = Boolean(
+    user?.username && user.username !== 'family' && user?.linkedSoldierId
+  );
+  const [selectedSoldierName, setSelectedSoldierName] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const linkedSoldierName = isNamedFamilyAccount
+    ? getSoldierRealName(user.linkedSoldierId)
+    : selectedSoldierName;
+
+  const latestBySoldierName = useMemo(() => {
+    const map = new Map();
+    for (const msg of messages) {
+      const name = msg.soldier_name;
+      if (name && !map.has(name)) {
+        map.set(name, msg);
+      }
+    }
+    return map;
+  }, [messages]);
+
+  const filteredDirectory = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return SOLDIER_REAL_NAMES;
+    return SOLDIER_REAL_NAMES.filter((name) => name.toLowerCase().includes(q));
+  }, [searchTerm]);
+
+  const visibleMessages = useMemo(() => {
+    if (isNamedFamilyAccount) {
+      return messages.filter((m) => m.is_linked || m.soldier_name === linkedSoldierName);
+    }
+    if (selectedSoldierName) {
+      return messages.filter((m) => m.soldier_name === selectedSoldierName);
+    }
+    return messages;
+  }, [isNamedFamilyAccount, linkedSoldierName, messages, selectedSoldierName]);
+
+  const headerTitle = linkedSoldierName || `All ${SOLDIER_REAL_NAMES.length} Soldiers`;
   const latestMsg = visibleMessages[0] || null;
   const latestBadge = latestMsg
     ? STATUS_BADGE[latestMsg.status_code] || {
@@ -43,39 +78,120 @@ export default function FamilyPortal({ messages = [], user = null }) {
     : STATUS_BADGE.SAFE;
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
-      {/* Personal Soldier Status Header (no location or vitals) */}
+    <div className="max-w-4xl mx-auto space-y-5">
+      {/* Personal or Directory Status Header (no location or vitals) */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
-            <UserCheck className="w-4 h-4 text-emerald-400" />
+            {linkedSoldierName ? (
+              <UserCheck className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <Users className="w-4 h-4 text-emerald-400" />
+            )}
           </div>
           <div>
-            <div className="text-sm font-bold text-white">{soldierName}</div>
+            <div className="text-sm font-bold text-white">{headerTitle}</div>
             <div className="text-xs text-slate-400">
-              Private family updates confirmed by a duty officer
+              {linkedSoldierName
+                ? 'Private family updates confirmed by a duty officer'
+                : 'Select any soldier below to read personalized family reassurance updates'}
             </div>
           </div>
         </div>
-        <span className={`px-3 py-1 rounded-full text-xs font-semibold ${latestBadge.cls}`}>
-          {latestMsg ? latestBadge.label : 'He is Alright · No Alerts'}
-        </span>
+        <div className="flex items-center gap-2">
+          {!isNamedFamilyAccount && selectedSoldierName && (
+            <button
+              type="button"
+              onClick={() => setSelectedSoldierName('')}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
+            >
+              Show All Soldiers
+            </button>
+          )}
+          <span className={`px-3 py-1 rounded-full text-xs font-semibold ${latestBadge.cls}`}>
+            {latestMsg ? latestBadge.label : 'All Soldiers Accounted For · Safe'}
+          </span>
+        </div>
       </div>
+
+      {/* All 30 Soldiers Directory for general family login */}
+      {!isNamedFamilyAccount && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-200">
+                Soldiers Family Board ({SOLDIER_REAL_NAMES.length} Soldiers)
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Click any soldier&apos;s name to view updates written specifically for his family.
+              </p>
+            </div>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
+              <input
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Find soldier by name..."
+                className="pl-8 pr-3 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+            {filteredDirectory.map((name) => {
+              const latest = latestBySoldierName.get(name);
+              const badge = latest
+                ? STATUS_BADGE[latest.status_code] || {
+                    label: latest.status_code,
+                    cls: 'bg-sky-500/20 text-sky-300',
+                  }
+                : { label: 'He is Alright', cls: 'bg-emerald-500/15 text-emerald-300' };
+              const active = selectedSoldierName === name;
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => setSelectedSoldierName(active ? '' : name)}
+                  className={`text-left p-2.5 rounded-lg border transition ${
+                    active
+                      ? 'border-emerald-400 bg-emerald-950/30 ring-1 ring-emerald-400/50'
+                      : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="text-xs font-semibold text-white truncate">{name}</div>
+                  <div className="mt-1">
+                    <span
+                      className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.cls}`}
+                    >
+                      {badge.label}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="space-y-3">
         <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
           <HeartHandshake className="w-4 h-4 text-emerald-400" />
-          Messages for {soldierName}&apos;s Family ({visibleMessages.length})
+          {linkedSoldierName
+            ? `Messages for ${linkedSoldierName}'s Family (${visibleMessages.length})`
+            : `Confirmed Family Updates Across All Soldiers (${visibleMessages.length})`}
         </h2>
 
         {visibleMessages.length === 0 ? (
           <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 space-y-2">
             <div className="text-sm font-semibold text-white">
-              {soldierName} is accounted for and he is alright.
+              {linkedSoldierName
+                ? `${linkedSoldierName} is accounted for and he is alright.`
+                : 'All soldiers are accounted for and alright.'}
             </div>
             <p className="text-xs text-slate-400">
               No special alerts have been raised. Any personalized updates confirmed by the duty
-              officer for {soldierName} will appear here immediately.
+              officer {linkedSoldierName ? `for ${linkedSoldierName}` : 'for any family'} will
+              appear here immediately.
             </p>
           </div>
         ) : (

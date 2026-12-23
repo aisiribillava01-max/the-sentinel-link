@@ -5,7 +5,7 @@ import express from 'express';
 import { initDatabase } from '../server/db.js';
 import { createWsHub } from '../server/ws.js';
 import { createApiRouter } from '../server/routes.js';
-import { buildSanitizedFamilyUpdate, getSoldierRealName } from '../server/relay.js';
+import { buildSanitizedFamilyUpdate, getSoldierRealName, SOLDIER_REAL_NAMES } from '../server/relay.js';
 
 describe('Personalized family messages, per-soldier filtering & safe DB migration', () => {
   let server;
@@ -148,5 +148,40 @@ describe('Personalized family messages, per-soldier filtering & safe DB migratio
     assert.equal(vikramInbox.messages[0].soldier_name, 'Vikram Singh');
     assert.equal(vikramInbox.messages[0].node_id, undefined);
     assert.match(vikramInbox.messages[0].message_text, /Vikram Singh.*alright/i);
+
+    // Every soldier across all 30 roster names has a dedicated family_<name> account
+    assert.equal(SOLDIER_REAL_NAMES.length, 30);
+    const devendraFamAuth = await login('family_devendra', 'sentinel-fam-2025');
+    assert.equal(devendraFamAuth.user.linkedSoldierId, 'SLD-030');
+
+    const sendDevendra = await fetch(`${baseUrl}/api/family/messages/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${officerAuth.token}`,
+      },
+      body: JSON.stringify({ nodeId: 'SLD-030' }),
+    });
+    assert.equal(sendDevendra.status, 201);
+
+    const devendraInboxRes = await fetch(`${baseUrl}/api/family/messages`, {
+      headers: { Authorization: `Bearer ${devendraFamAuth.token}` },
+    });
+    assert.equal(devendraInboxRes.status, 200);
+    const devendraInbox = await devendraInboxRes.json();
+    assert.equal(devendraInbox.messages.length, 1);
+    assert.equal(devendraInbox.messages[0].soldier_name, 'Devendra Bhatt');
+    assert.match(devendraInbox.messages[0].message_text, /Devendra Bhatt.*alright/i);
+
+    // General family login receives approved messages across all soldiers with zero leaks
+    const generalFamAuth = await login('family', 'sentinel-fam-2025');
+    const allFamRes = await fetch(`${baseUrl}/api/family/messages`, {
+      headers: { Authorization: `Bearer ${generalFamAuth.token}` },
+    });
+    assert.equal(allFamRes.status, 200);
+    const allFam = await allFamRes.json();
+    assert.equal(allFam.messages.length, 3);
+    const names = allFam.messages.map((m) => m.soldier_name).sort();
+    assert.deepEqual(names, ['Devendra Bhatt', 'Rohan Sharma', 'Vikram Singh']);
   });
 });
