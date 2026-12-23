@@ -57,7 +57,7 @@ export default function TerrainMap({
   const lastFocusedIdRef = useRef(null);
 
   const [mapStyle, setMapStyle] = useState('terrain');
-  const [zoomLevel, setZoomLevel] = useState(mode === 'family' ? 13 : 16);
+  const [zoomLevel, setZoomLevel] = useState(mode === 'family' ? 12 : 13);
   const [cursorInfo, setCursorInfo] = useState(null);
 
   const areaWidth = snapshot?.area?.widthM || 200;
@@ -71,7 +71,7 @@ export default function TerrainMap({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const initialZoom = mode === 'family' ? 13 : 16;
+    const initialZoom = mode === 'family' ? 12 : 13;
     const map = L.map(containerRef.current, {
       center: [sectorCenter.lat, sectorCenter.lon],
       zoom: initialZoom,
@@ -80,6 +80,19 @@ export default function TerrainMap({
       zoomControl: false,
       scrollWheelZoom: true,
     });
+
+    if (mode === 'patrol') {
+      const sw = sectorMetersToLatLon(0, 0);
+      const ne = sectorMetersToLatLon(areaWidth, areaLength);
+      map.fitBounds(
+        [
+          [sw.lat, sw.lon],
+          [ne.lat, ne.lon],
+        ],
+        { padding: [36, 36] }
+      );
+      setZoomLevel(map.getZoom());
+    }
 
     L.control.scale({ metric: true, imperial: false, position: 'bottomright' }).addTo(map);
 
@@ -156,7 +169,7 @@ export default function TerrainMap({
           <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-85%);">
             <div style="width:18px;height:18px;border-radius:9999px;background:#0ea5e9;border:3px solid #ffffff;box-shadow:0 2px 10px rgba(0,0,0,0.45);"></div>
             <div style="margin-top:4px;padding:2px 8px;border-radius:9999px;background:rgba(15,23,42,0.88);color:#f8fafc;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid rgba(56,189,248,0.5);box-shadow:0 2px 6px rgba(0,0,0,0.4);">
-              Leh Family Support Hub
+              Srinagar Family Support Hub
             </div>
           </div>
         `,
@@ -202,7 +215,7 @@ export default function TerrainMap({
         const key = `${node.id}:${gw.id}`;
         if (seenPairs.has(key)) continue;
         seenPairs.add(key);
-        const p1 = sectorMetersToLatLon(node.x, node.y);
+        const p1 = sectorMetersToLatLon(node.x, node.y, node.id);
         const p2 = sectorMetersToLatLon(gw.x, gw.y);
         const stroke = pkt.is_sos ? '#f43f5e' : gw.type === 'tower' ? '#a78bfa' : '#06b6d4';
         L.polyline(
@@ -247,7 +260,7 @@ export default function TerrainMap({
 
     // Soldier pins (callsign-only label beneath dot; click opens side detail panel)
     for (const node of nodes) {
-      const pos = sectorMetersToLatLon(node.x, node.y);
+      const pos = sectorMetersToLatLon(node.x, node.y, node.id);
       const isSelected = node.id === selectedNodeId;
       const isMissing = missingNodeIds.includes(node.id) || Boolean(node.radioSilent);
       const color =
@@ -298,15 +311,15 @@ export default function TerrainMap({
     const node = (snapshot?.nodes || []).find((n) => n.id === selectedNodeId);
     if (!node) return;
     lastFocusedIdRef.current = selectedNodeId;
-    const pos = sectorMetersToLatLon(node.x, node.y);
-    map.flyTo([pos.lat, pos.lon], Math.max(map.getZoom(), 17), { duration: 0.55 });
+    const pos = sectorMetersToLatLon(node.x, node.y, node.id);
+    map.flyTo([pos.lat, pos.lon], Math.max(map.getZoom(), 15), { duration: 0.55 });
   }, [selectedNodeId, snapshot, mode]);
 
   const recenterMap = () => {
     const map = mapRef.current;
     if (!map) return;
     if (mode === 'family') {
-      map.flyTo([FAMILY_SUPPORT_HUB.lat, FAMILY_SUPPORT_HUB.lon], 13, { duration: 0.5 });
+      map.flyTo([FAMILY_SUPPORT_HUB.lat, FAMILY_SUPPORT_HUB.lon], 12, { duration: 0.5 });
       return;
     }
     const sw = sectorMetersToLatLon(0, 0);
@@ -328,7 +341,7 @@ export default function TerrainMap({
     ? cursorInfo
     : selectedNodeObj
     ? (() => {
-        const p = sectorMetersToLatLon(selectedNodeObj.x, selectedNodeObj.y);
+        const p = sectorMetersToLatLon(selectedNodeObj.x, selectedNodeObj.y, selectedNodeObj.id);
         return {
           lat: p.lat,
           lon: p.lon,

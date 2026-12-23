@@ -1,33 +1,20 @@
 import React, { useState } from 'react';
 import {
-  AlertTriangle,
   Check,
   CheckCheck,
   ChevronDown,
   ChevronRight,
   HeartHandshake,
-  HeartPulse,
   MapPin,
-  RadioTower,
   ShieldAlert,
   X,
 } from 'lucide-react';
-import InfoTip from './InfoTip.jsx';
 import TerrainMap from './TerrainMap.jsx';
 import {
   describeSectorPlace,
   formatLatLon,
   sectorMetersToLatLon,
 } from '../utils/geo.js';
-
-const TIMELINE_LABELS = {
-  TRIGGERED: 'SOS Pressed',
-  RETRANSMITTED: 'Retried',
-  ACKED: 'Relay Confirmed',
-  APPROVED: 'Dispatched',
-  REJECTED: 'Dismissed',
-  RESOLVED: 'Resolved',
-};
 
 function formatDuration(seconds) {
   const s = Math.max(0, Math.round(Number(seconds) || 0));
@@ -72,12 +59,8 @@ export default function ResponseView({
   onAckVitalsBreach,
   onDecideFamily,
 }) {
-  const [notes, setNotes] = useState({});
   const [showHistory, setShowHistory] = useState(false);
   const [focusedNodeId, setFocusedNodeId] = useState(null);
-
-  const getNote = (key) => notes[key] || '';
-  const setNote = (key, val) => setNotes((prev) => ({ ...prev, [key]: val }));
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const openSos = sosEvents.filter((s) => s.status === 'pending' || s.status === 'approved');
@@ -101,314 +84,314 @@ export default function ResponseView({
     extraWarnings[0]?.id ||
     null;
 
-  const renderLocationLine = (nodeId) => {
+  const locationCell = (nodeId) => {
     const soldier = nodeMap.get(nodeId);
-    if (!soldier) return null;
-    const pos = sectorMetersToLatLon(soldier.x, soldier.y);
+    if (!soldier) return <span className="text-slate-500">—</span>;
+    const pos = sectorMetersToLatLon(soldier.x, soldier.y, soldier.id);
     return (
       <button
         type="button"
         onClick={() => setFocusedNodeId(nodeId)}
-        className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:text-emerald-200 underline underline-offset-2"
+        className="text-left group"
       >
-        <MapPin className="w-3 h-3 shrink-0" />
-        <span>
-          {describeSectorPlace(soldier.x, soldier.y)} · {formatLatLon(pos.lat, pos.lon)}
-        </span>
+        <div className="text-emerald-300 group-hover:text-emerald-200 inline-flex items-center gap-1 underline underline-offset-2">
+          <MapPin className="w-3 h-3 shrink-0" />
+          {describeSectorPlace(soldier.x, soldier.y, soldier.id)}
+        </div>
+        <div className="text-[10px] font-mono text-slate-400">
+          {formatLatLon(pos.lat, pos.lon)}
+        </div>
       </button>
     );
   };
 
   return (
     <div className="space-y-6">
-      {/* Zoomable Google-Maps-style Incident Terrain Map for Officer & Command */}
+      {/* Zoomable Google-Maps-style Incident Terrain Map */}
       <TerrainMap
         mode="patrol"
         snapshot={snapshot}
         missingNodeIds={missingNodeIds}
         selectedNodeId={activeFocusId}
         onSelectNode={(n) => setFocusedNodeId(n?.id || null)}
-        heightClass="h-[290px]"
-        titleOverride="Response Area Terrain Map · Indus Ridge, Leh, Ladakh"
+        heightClass="h-[280px]"
+        titleOverride="Response Area Terrain Map · Kupwara–Keran Sector, Jammu & Kashmir"
       />
 
-      {/* Top: Pending SOS & Warnings */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-        <div className="flex items-center justify-between">
+      {/* Top: Pending SOS & Warnings (straightforward columns) */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-rose-400" />
             Pending SOS &amp; Warnings ({topCount})
-            <InfoTip text="Active SOS emergencies, overdue check-ins, and vital-sign warnings requiring officer attention." />
           </h3>
           {!isOfficer && (
-            <span className="text-xs text-slate-400">Officer sign-in required to approve or resolve</span>
+            <span className="text-xs text-slate-400">Officer sign-in required for approvals</span>
           )}
         </div>
 
         {topCount === 0 ? (
-          <p className="text-xs text-slate-400 py-3">
-            No pending SOS alerts, overdue check-ins, or vital-sign warnings right now.
+          <p className="text-xs text-slate-400 p-4">
+            No pending SOS alerts, overdue check-ins, or vital-sign warnings.
           </p>
         ) : (
-          <div className="space-y-2.5">
-            {openSos.map((s) => {
-              const soldier = nodeMap.get(s.node_id);
-              const isApproved = s.status === 'approved';
-              return (
-                <div
-                  key={s.id}
-                  className="rounded-lg border border-rose-500/40 bg-rose-950/25 p-3 space-y-2 text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-bold">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="p-3">Alert</th>
+                  <th className="p-3">Soldier</th>
+                  <th className="p-3">Place &amp; Lat / Lon</th>
+                  <th className="p-3">Details</th>
+                  <th className="p-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {openSos.map((s) => {
+                  const soldier = nodeMap.get(s.node_id);
+                  const isApproved = s.status === 'approved';
+                  return (
+                    <tr key={`sos-${s.id}`} className="bg-rose-950/15 hover:bg-rose-950/25">
+                      <td className="p-3">
+                        <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[11px] font-bold">
                           {isApproved ? 'SOS Dispatched' : 'SOS Emergency'}
                         </span>
-                        <span className="text-white font-semibold">
+                      </td>
+                      <td className="p-3">
+                        <div className="text-white font-semibold">
                           {soldier?.callsign || s.node_id}
-                        </span>
+                        </div>
                         {soldier?.unit && (
-                          <span className="text-slate-300">· {formatUnitName(soldier.unit)}</span>
+                          <div className="text-[11px] text-slate-400">
+                            {formatUnitName(soldier.unit)}
+                          </div>
                         )}
-                      </div>
-                      {renderLocationLine(s.node_id)}
-                    </div>
+                      </td>
+                      <td className="p-3">{locationCell(s.node_id)}</td>
+                      <td className="p-3 text-slate-300">
+                        {isApproved
+                          ? `Dispatched by ${s.decided_by || 'Officer'}`
+                          : s.acked
+                          ? 'Emergency signal confirmed'
+                          : 'Emergency signal retrying'}
+                      </td>
+                      <td className="p-3 text-right">
+                        {isOfficer ? (
+                          s.status === 'pending' ? (
+                            <div className="inline-flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => onDecideSos(s.id, 'approved')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+                              >
+                                <Check className="w-3.5 h-3.5" /> Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDecideSos(s.id, 'rejected')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-medium"
+                              >
+                                <X className="w-3.5 h-3.5" /> Reject
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onDecideSos(s.id, 'resolved')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-medium"
+                            >
+                              <CheckCheck className="w-3.5 h-3.5" /> Mark Resolved
+                            </button>
+                          )
+                        ) : (
+                          <span className="text-slate-500">View only</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
 
-                    {isOfficer && s.status === 'pending' && (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onDecideSos(s.id, 'approved', getNote(`sos-${s.id}`))}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
-                        >
-                          <Check className="w-3.5 h-3.5" /> Approve
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDecideSos(s.id, 'rejected', getNote(`sos-${s.id}`))}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-medium"
-                        >
-                          <X className="w-3.5 h-3.5" /> Reject
-                        </button>
-                      </div>
-                    )}
-
-                    {isOfficer && isApproved && (
-                      <button
-                        type="button"
-                        onClick={() => onDecideSos(s.id, 'resolved', getNote(`sos-${s.id}`))}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-medium"
-                      >
-                        <CheckCheck className="w-3.5 h-3.5" /> Mark Resolved
-                      </button>
-                    )}
-                  </div>
-
-                  {isOfficer && (
-                    <input
-                      type="text"
-                      value={getNote(`sos-${s.id}`)}
-                      onChange={(e) => setNote(`sos-${s.id}`, e.target.value)}
-                      placeholder={
-                        isApproved
-                          ? 'Add resolution note (optional)...'
-                          : 'Add dispatch or triage note (optional)...'
-                      }
-                      className="w-full px-2.5 py-1 rounded bg-slate-900/90 border border-slate-800 text-slate-200 text-[11px] focus:outline-none focus:border-cyan-500"
-                    />
-                  )}
-
-                  {Array.isArray(s.timeline) && s.timeline.length > 0 && (
-                    <div className="pt-1 border-t border-rose-500/20 flex flex-wrap gap-1.5 text-[10px]">
-                      {s.timeline.map((ev) => (
-                        <span
-                          key={ev.id}
-                          className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300"
-                          title={`${ev.actor_username} at ${formatLocalTime(ev.created_at)}`}
-                        >
-                          {TIMELINE_LABELS[ev.event_type] || ev.event_type}
+                {openMissing.map((mc) => {
+                  const soldier = nodeMap.get(mc.node_id);
+                  return (
+                    <tr key={`mc-${mc.id}`} className="hover:bg-slate-800/40">
+                      <td className="p-3">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-700 text-slate-200 text-[11px] font-bold">
+                          No recent contact
                         </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                      </td>
+                      <td className="p-3">
+                        <div className="text-white font-semibold">
+                          {soldier?.callsign || mc.node_id}
+                        </div>
+                        {soldier?.unit && (
+                          <div className="text-[11px] text-slate-400">
+                            {formatUnitName(soldier.unit)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3">{locationCell(mc.node_id)}</td>
+                      <td className="p-3 text-slate-300">
+                        Overdue by {formatDuration(mc.overdue_sec)}
+                        {mc.status === 'acknowledged' ? ' · Acknowledged' : ''}
+                      </td>
+                      <td className="p-3 text-right">
+                        {isOfficer ? (
+                          <div className="inline-flex gap-2">
+                            {mc.status === 'missing' && (
+                              <button
+                                type="button"
+                                onClick={() => onDecideMissingContact?.(mc.id, 'acknowledged')}
+                                className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-medium"
+                              >
+                                Acknowledge
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onDecideMissingContact?.(mc.id, 'found')}
+                              className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+                            >
+                              Mark Found
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">View only</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
 
-            {openMissing.map((mc) => {
-              const soldier = nodeMap.get(mc.node_id);
-              return (
-                <div
-                  key={`mc-${mc.id}`}
-                  className="rounded-lg border border-slate-600/60 bg-slate-950/70 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 text-slate-200 text-[10px] font-bold">
-                        <RadioTower className="w-3 h-3" /> No recent contact
-                      </span>
-                      <span className="text-white font-semibold">
-                        {soldier?.callsign || mc.node_id}
-                      </span>
-                      {soldier?.unit && (
-                        <span className="text-slate-400">· {formatUnitName(soldier.unit)}</span>
-                      )}
-                      {mc.status === 'acknowledged' && (
-                        <span className="text-cyan-300 text-[11px]">· Acknowledged</span>
-                      )}
-                    </div>
-                    <div className="text-slate-300">
-                      Check-in overdue by {formatDuration(mc.overdue_sec)} (expected{' '}
-                      {formatDuration(mc.expected_interval_sec)})
-                    </div>
-                    {renderLocationLine(mc.node_id)}
-                  </div>
-                  {isOfficer && (
-                    <div className="flex gap-2">
-                      {mc.status === 'missing' && (
-                        <button
-                          type="button"
-                          onClick={() => onDecideMissingContact?.(mc.id, 'acknowledged')}
-                          className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-medium"
+                {openBreaches.map((b) => {
+                  const soldier = nodeMap.get(b.node_id);
+                  const isCritical = b.severity === 'CRITICAL';
+                  return (
+                    <tr key={`br-${b.id}`} className="hover:bg-slate-800/40">
+                      <td className="p-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            isCritical
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}
                         >
-                          Acknowledge
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onDecideMissingContact?.(mc.id, 'found')}
-                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
-                      >
-                        Mark Found
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                          {isCritical ? 'Urgent Vitals' : 'Vitals Warning'}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <div className="text-white font-semibold">
+                          {soldier?.callsign || b.node_id}
+                        </div>
+                        {soldier?.unit && (
+                          <div className="text-[11px] text-slate-400">
+                            {formatUnitName(soldier.unit)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3">{locationCell(b.node_id)}</td>
+                      <td className="p-3 text-slate-300">{b.reasons}</td>
+                      <td className="p-3 text-right">
+                        {isOfficer ? (
+                          <button
+                            type="button"
+                            onClick={() => onAckVitalsBreach?.(b.id)}
+                            className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+                          >
+                            Acknowledge
+                          </button>
+                        ) : (
+                          <span className="text-slate-500">View only</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
 
-            {openBreaches.map((b) => {
-              const soldier = nodeMap.get(b.node_id);
-              const isCritical = b.severity === 'CRITICAL';
-              return (
-                <div
-                  key={`br-${b.id}`}
-                  className={`rounded-lg border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
-                    isCritical
-                      ? 'border-rose-500/40 bg-rose-950/20'
-                      : 'border-amber-500/40 bg-amber-950/20'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          isCritical
-                            ? 'bg-rose-500/20 text-rose-300'
-                            : 'bg-amber-500/20 text-amber-300'
-                        }`}
-                      >
-                        <HeartPulse className="w-3 h-3" />{' '}
-                        {isCritical ? 'Urgent Vitals' : 'Vitals Warning'}
+                {extraWarnings.map((w) => (
+                  <tr key={`warn-${w.id}`} className="hover:bg-slate-800/40">
+                    <td className="p-3">
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-bold">
+                        Needs attention
                       </span>
-                      <span className="text-white font-semibold">
-                        {soldier?.callsign || b.node_id}
-                      </span>
-                      {soldier?.unit && (
-                        <span className="text-slate-400">· {formatUnitName(soldier.unit)}</span>
-                      )}
-                    </div>
-                    <div className="text-slate-300">{b.reasons}</div>
-                    {renderLocationLine(b.node_id)}
-                  </div>
-                  {isOfficer && (
-                    <button
-                      type="button"
-                      onClick={() => onAckVitalsBreach?.(b.id)}
-                      className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
-                    >
-                      Acknowledge
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-
-            {extraWarnings.map((w) => (
-              <div
-                key={`warn-${w.id}`}
-                className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
-                      <AlertTriangle className="w-3 h-3" /> Needs attention
-                    </span>
-                    <span className="text-white font-semibold">{w.callsign}</span>
-                    <span className="text-slate-400">· {formatUnitName(w.unit)}</span>
-                  </div>
-                  <div className="text-slate-300">
-                    Heart rate {w.heartRate} bpm · Blood oxygen {w.spo2}% · Temp {w.tempC}°C
-                  </div>
-                  {renderLocationLine(w.id)}
-                </div>
-              </div>
-            ))}
+                    </td>
+                    <td className="p-3">
+                      <div className="text-white font-semibold">{w.callsign}</div>
+                      <div className="text-[11px] text-slate-400">{formatUnitName(w.unit)}</div>
+                    </td>
+                    <td className="p-3">{locationCell(w.id)}</td>
+                    <td className="p-3 text-slate-300">
+                      HR {w.heartRate} bpm · O2 {w.spo2}% · {w.tempC}°C
+                    </td>
+                    <td className="p-3 text-right text-amber-300">Monitoring</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
 
-      {/* Below: Family Messages Waiting for Approval */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-        <div className="flex items-center justify-between">
+      {/* Below: Family Messages Waiting for Approval (straightforward columns) */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
             <HeartHandshake className="w-4 h-4 text-emerald-400" />
             Family Messages Waiting for Approval ({pendingFamily.length})
-            <InfoTip text="Location, unit, mission, and medical details are removed. Families only see updates after an officer approves them." />
           </h3>
         </div>
 
         {pendingFamily.length === 0 ? (
-          <p className="text-xs text-slate-400 py-3">
-            No family messages waiting for approval.
-          </p>
+          <p className="text-xs text-slate-400 p-4">No family messages waiting for approval.</p>
         ) : (
-          <div className="space-y-2.5">
-            {pendingFamily.map((m) => (
-              <div
-                key={m.id}
-                className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-              >
-                <div className="space-y-1 flex-1 min-w-[220px]">
-                  <div className="flex items-center gap-2">
-                    <span className="text-white font-semibold">{m.soldier_label}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
-                      Waiting approval
-                    </span>
-                  </div>
-                  <p className="text-slate-300">{m.message_text}</p>
-                </div>
-                {isOfficer && (
-                  <div className="flex gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onDecideFamily(m.id, 'approved')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
-                    >
-                      <Check className="w-3.5 h-3.5" /> Approve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDecideFamily(m.id, 'rejected')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-medium"
-                    >
-                      <X className="w-3.5 h-3.5" /> Reject
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="p-3">Personnel</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Message for Family</th>
+                  <th className="p-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {pendingFamily.map((m) => (
+                  <tr key={m.id} className="hover:bg-slate-800/40">
+                    <td className="p-3 text-white font-semibold whitespace-nowrap">
+                      {m.soldier_label}
+                    </td>
+                    <td className="p-3 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-semibold">
+                        Waiting approval
+                      </span>
+                    </td>
+                    <td className="p-3 text-slate-300">{m.message_text}</td>
+                    <td className="p-3 text-right whitespace-nowrap">
+                      {isOfficer ? (
+                        <div className="inline-flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onDecideFamily(m.id, 'approved')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+                          >
+                            <Check className="w-3.5 h-3.5" /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDecideFamily(m.id, 'rejected')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-medium"
+                          >
+                            <X className="w-3.5 h-3.5" /> Reject
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-slate-500">View only</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
@@ -442,7 +425,6 @@ export default function ResponseView({
                   >
                     <span>
                       SOS · <strong>{soldier?.callsign || s.node_id}</strong> ({s.status})
-                      {s.resolution_note ? ` — "${s.resolution_note}"` : ''}
                     </span>
                     <span className="text-slate-500">
                       {formatLocalTime(s.resolved_at || s.decided_at || s.created_at)}

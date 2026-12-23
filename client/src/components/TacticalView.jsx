@@ -69,10 +69,10 @@ function getSoldierStatus(node, dbNode, isMissing) {
 
 function describeAlertReason(node, isMissing) {
   if (node.status === 'SOS') return 'Emergency SOS activated';
-  if (isMissing || node.radioSilent) return 'Missed expected patrol check-in';
+  if (isMissing || node.radioSilent) return 'Missed patrol check-in';
   const issues = [];
   if (node.heartRate >= 115 || node.heartRate < 50) issues.push(`Heart rate ${node.heartRate} bpm`);
-  if (node.spo2 <= 93) issues.push(`Low oxygen (${node.spo2}%)`);
+  if (node.spo2 <= 93) issues.push(`Oxygen ${node.spo2}%`);
   if (node.tempC >= 37.8 || node.tempC <= 35.5) issues.push(`Temp ${node.tempC}°C`);
   return issues.length > 0 ? issues.join(' · ') : 'Vitals outside normal range';
 }
@@ -117,8 +117,8 @@ export default function TacticalView({
         ? pkt.receptions.reduce((a, b) => (b.rssi_dbm > a.rssi_dbm ? b : a))
         : null;
       const rssiDbm = bestReception?.rssi_dbm ?? null;
-      const geo = sectorMetersToLatLon(node.x, node.y);
-      const place = describeSectorPlace(node.x, node.y);
+      const geo = sectorMetersToLatLon(node.x, node.y, node.id);
+      const place = describeSectorPlace(node.x, node.y, node.id);
       return {
         node,
         dbNode,
@@ -200,7 +200,7 @@ export default function TacticalView({
             <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
               <div className="text-[10px] text-slate-400 flex items-center gap-1">
                 <MapPin className="w-3 h-3 text-emerald-400" />
-                Exact Place &amp; Coordinates
+                Location &amp; Coordinates
               </div>
               <div className="text-white font-semibold">{activeDetails.place}</div>
               <div className="text-emerald-300 font-mono text-[11px]">
@@ -214,16 +214,13 @@ export default function TacticalView({
                 <div className="text-white font-semibold">{activeDetails.node.heartRate} bpm</div>
               </div>
               <div className="p-2 rounded bg-slate-950 border border-slate-800">
-                <div className="text-[10px] text-slate-400 flex items-center">
-                  Blood oxygen / Temp
-                  <InfoTip text="Blood oxygen saturation (SpO2 %, healthy >= 95%) and body temperature (°C)." />
-                </div>
+                <div className="text-[10px] text-slate-400">Oxygen / Temp</div>
                 <div className="text-white font-semibold">
                   {activeDetails.node.spo2}% · {activeDetails.node.tempC}°C
                 </div>
               </div>
               <div className="p-2 rounded bg-slate-950 border border-slate-800">
-                <div className="text-[10px] text-slate-400">Link quality</div>
+                <div className="text-[10px] text-slate-400">Signal</div>
                 <div className="text-white font-semibold">{activeDetails.quality.label}</div>
               </div>
               <div className="p-2 rounded bg-slate-950 border border-slate-800">
@@ -244,11 +241,11 @@ export default function TacticalView({
             <InfoTip text="Active emergencies listed with SOS first, followed by vital-sign warnings and overdue check-ins." />
           </h3>
           {alertRows.length > 0 && (
-            <span className="text-[11px] text-slate-400">Click an alert to zoom map to soldier</span>
+            <span className="text-[11px] text-slate-400">Click any alert to zoom on map</span>
           )}
         </div>
         {alertRows.length === 0 ? (
-          <p className="text-slate-400 py-2">
+          <p className="text-slate-400 py-1.5">
             No active alerts. All soldiers are reporting within normal range.
           </p>
         ) : (
@@ -283,7 +280,9 @@ export default function TacticalView({
                     {describeAlertReason(node, isMissing)}
                   </div>
                   <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-between gap-2">
-                    <span className="truncate">{place} · {coordsLabel}</span>
+                    <span className="truncate">
+                      {place} · {coordsLabel}
+                    </span>
                     <span className="shrink-0">{lastHeard}</span>
                   </div>
                 </button>
@@ -293,7 +292,7 @@ export default function TacticalView({
         )}
       </div>
 
-      {/* Soldier Roster */}
+      {/* Straightforward Soldier Roster */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
@@ -307,7 +306,7 @@ export default function TacticalView({
               type="text"
               value={rosterQuery}
               onChange={(e) => setRosterQuery(e.target.value)}
-              placeholder="Filter callsign, unit, place..."
+              placeholder="Search soldier, unit, place..."
               className="pl-7 pr-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -316,22 +315,21 @@ export default function TacticalView({
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 sticky top-0">
               <tr>
-                <th className="p-2.5">Callsign</th>
-                <th className="p-2.5">Unit</th>
+                <th className="p-2.5">Soldier</th>
                 <th className="p-2.5">Status</th>
                 <th className="p-2.5">Place &amp; Lat / Lon</th>
+                <th className="p-2.5">Vitals</th>
+                <th className="p-2.5">Signal</th>
                 <th className="p-2.5">Last heard</th>
-                <th className="p-2.5">Heart rate</th>
-                <th className="p-2.5">Link quality</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
               {filteredRoster.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-6 text-center text-slate-400">
+                  <td colSpan={6} className="p-6 text-center text-slate-400">
                     {rosterRows.length === 0
                       ? 'Waiting for patrol check-ins...'
-                      : 'No soldiers match your filter.'}
+                      : 'No soldiers match your search.'}
                   </td>
                 </tr>
               ) : (
@@ -347,8 +345,10 @@ export default function TacticalView({
                         selectedNode?.id === node.id ? 'bg-slate-800/60' : ''
                       }`}
                     >
-                      <td className="p-2.5 text-white font-semibold">{node.callsign}</td>
-                      <td className="p-2.5 text-slate-300">{unitLabel}</td>
+                      <td className="p-2.5">
+                        <div className="text-white font-semibold">{node.callsign}</div>
+                        <div className="text-[11px] text-slate-400">{unitLabel}</div>
+                      </td>
                       <td className="p-2.5">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusInfo.cls}`}
@@ -360,8 +360,12 @@ export default function TacticalView({
                         <div className="text-slate-200">{place}</div>
                         <div className="text-[10px] font-mono text-slate-400">{coordsLabel}</div>
                       </td>
-                      <td className="p-2.5 text-slate-300">{lastHeard}</td>
-                      <td className="p-2.5 text-slate-200 font-mono">{node.heartRate} bpm</td>
+                      <td className="p-2.5">
+                        <div className="text-slate-200 font-mono">{node.heartRate} bpm</div>
+                        <div className="text-[11px] text-slate-400">
+                          {node.spo2}% O2 · {node.tempC}°C
+                        </div>
+                      </td>
                       <td className="p-2.5">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${quality.cls}`}
@@ -369,6 +373,7 @@ export default function TacticalView({
                           {quality.label}
                         </span>
                       </td>
+                      <td className="p-2.5 text-slate-300">{lastHeard}</td>
                     </tr>
                   )
                 )
@@ -378,7 +383,7 @@ export default function TacticalView({
         </div>
       </div>
 
-      {/* Collapsed Training / Simulation Controls (only actionable test triggers & gateway availability) */}
+      {/* Collapsed Training / Simulation Controls */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden">
         <button
           type="button"
