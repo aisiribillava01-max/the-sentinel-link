@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronRight,
   HeartHandshake,
   HeartPulse,
   RadioTower,
@@ -10,6 +12,44 @@ import {
   X,
 } from 'lucide-react';
 import InfoTip from './InfoTip.jsx';
+
+const TIMELINE_LABELS = {
+  TRIGGERED: 'SOS Pressed',
+  RETRANSMITTED: 'Retried',
+  ACKED: 'Relay Confirmed',
+  APPROVED: 'Dispatched',
+  REJECTED: 'Dismissed',
+  RESOLVED: 'Resolved',
+};
+
+function formatDuration(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem === 0 ? `${m} min` : `${m}m ${rem}s`;
+}
+
+function formatLocalTime(utcTimestamp) {
+  if (!utcTimestamp) return '';
+  const iso = utcTimestamp.includes('T')
+    ? utcTimestamp
+    : `${utcTimestamp.replace(' ', 'T')}Z`;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return utcTimestamp;
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function formatUnitName(unit) {
+  if (!unit) return '';
+  const m = String(unit).match(/^SQUAD-(\d+)$/i);
+  return m ? `Squad ${m[1]}` : unit;
+}
 
 export default function ResponseView({
   sosEvents = [],
@@ -25,18 +65,23 @@ export default function ResponseView({
   onDecideFamily,
 }) {
   const [notes, setNotes] = useState({});
+  const [showHistory, setShowHistory] = useState(false);
+
   const getNote = (key) => notes[key] || '';
   const setNote = (key, val) => setNotes((prev) => ({ ...prev, [key]: val }));
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const openSos = sosEvents.filter((s) => s.status === 'pending' || s.status === 'approved');
+  const closedSos = sosEvents.filter((s) => s.status === 'resolved' || s.status === 'rejected');
   const openMissing = missingContacts.filter((m) => m.status !== 'found');
   const openBreaches = vitalsBreaches.filter((b) => !b.acknowledged_by);
   const breachNodeIds = new Set(openBreaches.map((b) => b.node_id));
   const extraWarnings = warnings.filter((w) => !breachNodeIds.has(w.id));
   const pendingFamily = familyMessages.filter((m) => m.approval_status === 'pending');
+  const decidedFamily = familyMessages.filter((m) => m.approval_status !== 'pending');
 
   const topCount = openSos.length + openMissing.length + openBreaches.length + extraWarnings.length;
+  const historyCount = closedSos.length + decidedFamily.length;
 
   return (
     <div className="space-y-6">
@@ -46,7 +91,7 @@ export default function ResponseView({
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-rose-400" />
             Pending SOS &amp; Warnings ({topCount})
-            <InfoTip text="Active SOS escalations, missing-contact alerts, and vital-sign warnings requiring officer attention." />
+            <InfoTip text="Active SOS emergencies, overdue check-ins, and vital-sign warnings requiring officer attention." />
           </h3>
           {!isOfficer && (
             <span className="text-xs text-slate-400">(Officer approval required for actions)</span>
@@ -54,8 +99,8 @@ export default function ResponseView({
         </div>
 
         {topCount === 0 ? (
-          <p className="text-xs text-slate-400">
-            No pending SOS alerts, missing contacts, or active warnings.
+          <p className="text-xs text-slate-400 py-3">
+            No pending SOS alerts, overdue check-ins, or vital-sign warnings right now.
           </p>
         ) : (
           <div className="space-y-2.5">
@@ -69,17 +114,21 @@ export default function ResponseView({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-bold">
-                          {isApproved ? 'SOS DISPATCHED' : 'SOS'}
+                          {isApproved ? 'SOS Dispatched' : 'SOS Emergency'}
                         </span>
                         <span className="text-white font-semibold">
-                          {soldier?.callsign ? `${soldier.callsign} (${s.node_id})` : s.node_id}
+                          {soldier?.callsign || s.node_id}
                         </span>
-                        <span className="text-slate-400 font-mono">{s.incident_id}</span>
+                        {soldier?.unit && (
+                          <span className="text-slate-300">· {formatUnitName(soldier.unit)}</span>
+                        )}
+                        <span className="text-slate-500 text-[11px]">Ref: {s.incident_id}</span>
                       </div>
                       <div className="text-slate-300">
-                        Confirmed by gateway: {s.acked ? 'Yes' : 'No'} · Tries: {s.attempts}
+                        Relay confirmed: {s.acked ? 'Yes' : 'Retrying'} · Radio attempts:{' '}
+                        {s.attempts}
                         {s.decided_by ? ` · Dispatched by ${s.decided_by}` : ''}
                       </div>
                     </div>
@@ -121,22 +170,22 @@ export default function ResponseView({
                       onChange={(e) => setNote(`sos-${s.id}`, e.target.value)}
                       placeholder={
                         isApproved
-                          ? 'Optional resolution note...'
-                          : 'Optional dispatch / triage note...'
+                          ? 'Add resolution note (optional)...'
+                          : 'Add dispatch or triage note (optional)...'
                       }
                       className="w-full px-2.5 py-1 rounded bg-slate-900/90 border border-slate-800 text-slate-200 text-[11px] focus:outline-none focus:border-cyan-500"
                     />
                   )}
 
                   {Array.isArray(s.timeline) && s.timeline.length > 0 && (
-                    <div className="pt-1 border-t border-rose-500/20 flex flex-wrap gap-1.5 font-mono text-[10px]">
+                    <div className="pt-1 border-t border-rose-500/20 flex flex-wrap gap-1.5 text-[10px]">
                       {s.timeline.map((ev) => (
                         <span
                           key={ev.id}
-                          className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300"
-                          title={`${ev.actor_username} (${ev.actor_role}) at ${ev.created_at}`}
+                          className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300"
+                          title={`${ev.actor_username} at ${formatLocalTime(ev.created_at)}`}
                         >
-                          {ev.event_type}
+                          {TIMELINE_LABELS[ev.event_type] || ev.event_type}
                         </span>
                       ))}
                     </div>
@@ -158,13 +207,18 @@ export default function ResponseView({
                         <RadioTower className="w-3 h-3" /> No recent contact
                       </span>
                       <span className="text-white font-semibold">
-                        {soldier?.callsign ? `${soldier.callsign} (${mc.node_id})` : mc.node_id}
+                        {soldier?.callsign || mc.node_id}
                       </span>
-                      <span className="text-slate-400 uppercase text-[10px]">{mc.status}</span>
+                      {soldier?.unit && (
+                        <span className="text-slate-400">· {formatUnitName(soldier.unit)}</span>
+                      )}
+                      {mc.status === 'acknowledged' && (
+                        <span className="text-cyan-300 text-[11px]">· Acknowledged</span>
+                      )}
                     </div>
                     <div className="text-slate-300">
-                      Overdue by {Math.round(mc.overdue_sec)}s (expected every{' '}
-                      {mc.expected_interval_sec}s)
+                      Check-in overdue by {formatDuration(mc.overdue_sec)} (expected{' '}
+                      {formatDuration(mc.expected_interval_sec)})
                     </div>
                   </div>
                   {isOfficer && (
@@ -212,11 +266,15 @@ export default function ResponseView({
                             : 'bg-amber-500/20 text-amber-300'
                         }`}
                       >
-                        <HeartPulse className="w-3 h-3" /> {b.severity} Vitals
+                        <HeartPulse className="w-3 h-3" />{' '}
+                        {isCritical ? 'Urgent Vitals' : 'Vitals Warning'}
                       </span>
                       <span className="text-white font-semibold">
-                        {soldier?.callsign ? `${soldier.callsign} (${b.node_id})` : b.node_id}
+                        {soldier?.callsign || b.node_id}
                       </span>
+                      {soldier?.unit && (
+                        <span className="text-slate-400">· {formatUnitName(soldier.unit)}</span>
+                      )}
                     </div>
                     <div className="text-slate-300">{b.reasons}</div>
                   </div>
@@ -241,18 +299,16 @@ export default function ResponseView({
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
-                      <AlertTriangle className="w-3 h-3" /> Warning
+                      <AlertTriangle className="w-3 h-3" /> Needs attention
                     </span>
-                    <span className="text-white font-semibold">
-                      {w.callsign} ({w.id})
-                    </span>
-                    <span className="text-slate-400">{w.unit}</span>
+                    <span className="text-white font-semibold">{w.callsign}</span>
+                    <span className="text-slate-400">· {formatUnitName(w.unit)}</span>
                   </div>
                   <div className="text-slate-300">
-                    HR {w.heartRate} bpm · SpO2 {w.spo2}% · Temp {w.tempC}°C
+                    Heart rate {w.heartRate} bpm · Blood oxygen {w.spo2}% · Temp {w.tempC}°C
                   </div>
                 </div>
-                <span className="text-[11px] text-amber-300">Needs attention</span>
+                <span className="text-[11px] text-amber-300">Monitoring every 10s</span>
               </div>
             ))}
           </div>
@@ -273,7 +329,9 @@ export default function ResponseView({
         </div>
 
         {pendingFamily.length === 0 ? (
-          <p className="text-xs text-slate-400">No family messages waiting for approval.</p>
+          <p className="text-xs text-slate-400 py-3">
+            No family messages waiting for approval.
+          </p>
         ) : (
           <div className="space-y-2.5">
             {pendingFamily.map((m) => (
@@ -285,7 +343,7 @@ export default function ResponseView({
                   <div className="flex items-center gap-2">
                     <span className="text-white font-semibold">{m.soldier_label}</span>
                     <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
-                      Pending
+                      Waiting approval
                     </span>
                   </div>
                   <p className="text-slate-300">{m.message_text}</p>
@@ -313,6 +371,61 @@ export default function ResponseView({
           </div>
         )}
       </div>
+
+      {/* Collapsible Recent Handled History */}
+      {historyCount > 0 && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/50 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowHistory((p) => !p)}
+            className="w-full px-4 py-2.5 flex items-center justify-between text-xs text-slate-300 hover:bg-slate-800/40"
+          >
+            <span className="flex items-center gap-1.5 font-medium">
+              {showHistory ? (
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              )}
+              Recently handled items ({historyCount})
+            </span>
+            <span className="text-slate-500">{showHistory ? 'Hide' : 'Show'}</span>
+          </button>
+          {showHistory && (
+            <div className="px-4 pb-3 pt-2 border-t border-slate-800 space-y-2 text-xs">
+              {closedSos.slice(0, 8).map((s) => {
+                const soldier = nodeMap.get(s.node_id);
+                return (
+                  <div
+                    key={`hist-sos-${s.id}`}
+                    className="flex flex-wrap items-center justify-between gap-2 py-1 border-b border-slate-800/60 last:border-0 text-slate-300"
+                  >
+                    <span>
+                      SOS · <strong>{soldier?.callsign || s.node_id}</strong> ({s.status})
+                      {s.resolution_note ? ` — "${s.resolution_note}"` : ''}
+                    </span>
+                    <span className="text-slate-500">
+                      {formatLocalTime(s.resolved_at || s.decided_at || s.created_at)}
+                    </span>
+                  </div>
+                );
+              })}
+              {decidedFamily.slice(0, 8).map((m) => (
+                <div
+                  key={`hist-fam-${m.id}`}
+                  className="flex flex-wrap items-center justify-between gap-2 py-1 border-b border-slate-800/60 last:border-0 text-slate-300"
+                >
+                  <span>
+                    Family update · <strong>{m.soldier_label}</strong> ({m.approval_status})
+                  </span>
+                  <span className="text-slate-500">
+                    {formatLocalTime(m.approved_at || m.created_at)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

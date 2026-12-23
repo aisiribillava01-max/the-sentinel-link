@@ -1,6 +1,27 @@
 import React from 'react';
 import { CheckCircle2, HeartHandshake } from 'lucide-react';
 
+const STATUS_BADGE = {
+  SAFE: { label: 'All Clear', cls: 'bg-emerald-500/20 text-emerald-300' },
+  MONITORED: { label: 'Under Routine Check', cls: 'bg-amber-500/20 text-amber-300' },
+  MEDICAL_ATTENTION: { label: 'Care Team Assisting', cls: 'bg-sky-500/20 text-sky-300' },
+};
+
+function formatLocalDateTime(utcTimestamp) {
+  if (!utcTimestamp) return '';
+  const iso = utcTimestamp.includes('T')
+    ? utcTimestamp
+    : `${utcTimestamp.replace(' ', 'T')}Z`;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return utcTimestamp;
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 /**
  * Strictly sanitized family portal.
  * Only renders officer-approved status messages — never GPS, unit, mission, or vitals.
@@ -21,35 +42,35 @@ export default function FamilyPortal({ messages }) {
 
         {messages.length === 0 ? (
           <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-8 text-center text-sm text-slate-400">
-            No approved status updates yet.
+            No approved status updates yet. New updates appear here as soon as a duty officer
+            confirms them.
           </div>
         ) : (
-          messages.map((msg) => (
-            <div
-              key={msg.id}
-              className="rounded-xl border border-slate-800 bg-slate-900/80 p-4 space-y-2"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs font-bold text-white">{msg.soldier_label}</span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold ${
-                    msg.status_code === 'SAFE'
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : msg.status_code === 'MONITORED'
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'bg-sky-500/20 text-sky-300'
-                  }`}
-                >
-                  {msg.status_code}
-                </span>
+          messages.map((msg) => {
+            const badge = STATUS_BADGE[msg.status_code] || {
+              label: msg.status_code,
+              cls: 'bg-sky-500/20 text-sky-300',
+            };
+            const timeLabel = formatLocalDateTime(msg.approved_at || msg.created_at);
+            return (
+              <div
+                key={msg.id}
+                className="rounded-xl border border-slate-800 bg-slate-900/80 p-4 space-y-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white">{msg.soldier_label}</span>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge.cls}`}>
+                    {badge.label}
+                  </span>
+                </div>
+                <p className="text-sm text-slate-200">{msg.message_text}</p>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                  Confirmed by Duty Officer{timeLabel ? ` · ${timeLabel}` : ''}
+                </div>
               </div>
-              <p className="text-sm text-slate-200">{msg.message_text}</p>
-              <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-500">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                Released by Duty Officer at {msg.approved_at || msg.created_at}
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

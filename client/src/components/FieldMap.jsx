@@ -16,7 +16,7 @@ export default function FieldMap({
   if (!snapshot) {
     return (
       <div className="h-64 rounded-xl border border-slate-800 bg-slate-900/50 flex items-center justify-center text-slate-400 text-sm">
-        Waiting for live simulator telemetry stream...
+        Waiting for live patrol telemetry...
       </div>
     );
   }
@@ -77,6 +77,9 @@ export default function FieldMap({
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> SOS Alert
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-500 inline-block" /> No recent contact
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" /> Drone gateway
@@ -225,9 +228,10 @@ export default function FieldMap({
                   fill={color}
                   fontSize="10"
                   fontWeight="bold"
-                  fontFamily="monospace"
+                  fontFamily="sans-serif"
                 >
-                  {gw.id} ({gw.z}m){!gw.active ? ' [OFFLINE]' : ''}
+                  {isUav ? `Drone Relay (${gw.z}m)` : `Backup Tower (${gw.z}m)`}
+                  {!gw.active ? ' · Offline' : ''}
                 </text>
               </g>
             );

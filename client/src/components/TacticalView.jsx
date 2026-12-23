@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Search,
   Sliders,
   Users,
   X,
@@ -28,6 +29,21 @@ function formatLastHeard(utcTimestamp) {
   return `${diffHr} hr ago`;
 }
 
+function formatUnitName(unit) {
+  if (!unit) return '—';
+  const m = String(unit).match(/^SQUAD-(\d+)$/i);
+  return m ? `Squad ${m[1]}` : unit;
+}
+
+function formatCheckinSchedule(sec) {
+  if (!sec) return '—';
+  if (sec >= 60 && sec % 60 === 0) {
+    const mins = sec / 60;
+    return `Every ${mins} min`;
+  }
+  return sec <= 15 ? `Every ${sec}s (urgent)` : `Every ${sec}s`;
+}
+
 function getLinkQuality(rssiDbm, sf) {
   if (typeof rssiDbm === 'number') {
     if (rssiDbm >= -115) return { label: 'Good', cls: 'bg-emerald-500/20 text-emerald-300' };
@@ -44,15 +60,25 @@ function getLinkQuality(rssiDbm, sf) {
 
 function getSoldierStatus(node, dbNode, isMissing) {
   if (node?.status === 'SOS') {
-    return { label: 'SOS', cls: 'bg-rose-500/20 text-rose-300' };
-  }
-  if (node?.radioSilent || isMissing || dbNode?.contact_status === 'MISSING') {
-    return { label: 'No recent contact', cls: 'bg-slate-700/80 text-slate-300' };
+    return { label: 'SOS', cls: 'bg-rose-500/20 text-rose-300', rank: 0 };
   }
   if (node?.status === 'ABNORMAL' || dbNode?.last_status === 'ABNORMAL') {
-    return { label: 'Needs attention', cls: 'bg-amber-500/20 text-amber-300' };
+    return { label: 'Needs attention', cls: 'bg-amber-500/20 text-amber-300', rank: 1 };
   }
-  return { label: 'OK', cls: 'bg-emerald-500/20 text-emerald-300' };
+  if (node?.radioSilent || isMissing || dbNode?.contact_status === 'MISSING') {
+    return { label: 'No recent contact', cls: 'bg-slate-700/80 text-slate-300', rank: 2 };
+  }
+  return { label: 'OK', cls: 'bg-emerald-500/20 text-emerald-300', rank: 3 };
+}
+
+function describeAlertReason(node, isMissing) {
+  if (node.status === 'SOS') return 'Emergency SOS activated';
+  if (isMissing || node.radioSilent) return 'Missed expected patrol check-in';
+  const issues = [];
+  if (node.heartRate >= 115 || node.heartRate < 50) issues.push(`Heart rate ${node.heartRate} bpm`);
+  if (node.spo2 <= 93) issues.push(`Low oxygen (${node.spo2}%)`);
+  if (node.tempC >= 37.8 || node.tempC <= 35.5) issues.push(`Temp ${node.tempC}°C`);
+  return issues.length > 0 ? issues.join(' · ') : 'Vitals outside normal range';
 }
 
 export default function TacticalView({
@@ -73,6 +99,7 @@ export default function TacticalView({
 }) {
   const [simControlsOpen, setSimControlsOpen] = useState(false);
   const [sosTargetId, setSosTargetId] = useState('');
+  const [rosterQuery, setRosterQuery] = useState('');
 
   const liveNodes = snapshot?.nodes || [];
   const dbNodeMap = new Map(dbNodes.map((n) => [n.node_id, n]));
@@ -87,46 +114,52 @@ export default function TacticalView({
     }
   }
 
-  const rosterRows = liveNodes.map((node) => {
-    const dbNode = dbNodeMap.get(node.id);
-    const pkt = latestPktByNode.get(node.id);
-    const isMissing = missingSet.has(node.id);
-    const bestReception = pkt?.receptions?.length
-      ? pkt.receptions.reduce((a, b) => (b.rssi_dbm > a.rssi_dbm ? b : a))
-      : null;
-    const rssiDbm = bestReception?.rssi_dbm ?? null;
-    return {
-      node,
-      dbNode,
-      pkt,
-      rssiDbm,
-      isMissing,
-      statusInfo: getSoldierStatus(node, dbNode, isMissing),
-      lastHeard: formatLastHeard(dbNode?.last_seen_at || pkt?.received_at),
-      quality: getLinkQuality(rssiDbm, node.sf),
-    };
-  });
-
-  const alertRows = rosterRows
-    .filter(
-      (r) =>
-        r.node.status === 'SOS' ||
-        r.node.status === 'ABNORMAL' ||
-        r.dbNode?.last_status === 'ABNORMAL' ||
-        r.isMissing ||
-        r.node.radioSilent
-    )
+  const rosterRows = liveNodes
+    .map((node) => {
+      const dbNode = dbNodeMap.get(node.id);
+      const pkt = latestPktByNode.get(node.id);
+      const isMissing = missingSet.has(node.id);
+      const bestReception = pkt?.receptions?.length
+        ? pkt.receptions.reduce((a, b) => (b.rssi_dbm > a.rssi_dbm ? b : a))
+        : null;
+      const rssiDbm = bestReception?.rssi_dbm ?? null;
+      return {
+        node,
+        dbNode,
+        pkt,
+        rssiDbm,
+        isMissing,
+        unitLabel: formatUnitName(node.unit),
+        statusInfo: getSoldierStatus(node, dbNode, isMissing),
+        lastHeard: formatLastHeard(dbNode?.last_seen_at || pkt?.received_at),
+        quality: getLinkQuality(rssiDbm, node.sf),
+      };
+    })
     .sort((a, b) => {
-      const rank = (r) => (r.node.status === 'SOS' ? 0 : r.node.status === 'ABNORMAL' ? 1 : 2);
-      const diff = rank(a) - rank(b);
-      if (diff !== 0) return diff;
+      if (a.statusInfo.rank !== b.statusInfo.rank) {
+        return a.statusInfo.rank - b.statusInfo.rank;
+      }
       return (a.node.callsign || a.node.id).localeCompare(b.node.callsign || b.node.id);
     });
+
+  const normalizedQuery = rosterQuery.trim().toLowerCase();
+  const filteredRoster = normalizedQuery
+    ? rosterRows.filter(({ node, unitLabel, statusInfo }) =>
+        `${node.callsign} ${node.id} ${unitLabel} ${node.unit} ${statusInfo.label}`
+          .toLowerCase()
+          .includes(normalizedQuery)
+      )
+    : rosterRows;
+
+  const alertRows = rosterRows.filter((r) => r.statusInfo.rank < 3);
 
   const simClockLabel = snapshot
     ? `${Math.floor(snapshot.simTimeSec / 60)}m ${Math.floor(snapshot.simTimeSec % 60)}s`
     : '—';
   const effectiveSosTarget = sosTargetId || selectedNode?.id || liveNodes[0]?.id || '';
+  const sosSoldier = latestSos
+    ? liveNodes.find((n) => n.id === latestSos.node_id)
+    : null;
 
   const activeDetails = selectedNode
     ? rosterRows.find((r) => r.node.id === selectedNode.id) || null
@@ -152,7 +185,7 @@ export default function TacticalView({
               <div>
                 <div className="text-sm font-bold text-white">{activeDetails.node.callsign}</div>
                 <div className="text-[11px] text-slate-400">
-                  {activeDetails.node.id} · {activeDetails.node.unit}
+                  {activeDetails.unitLabel} · ID {activeDetails.node.id}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -180,7 +213,7 @@ export default function TacticalView({
               <div className="p-2 rounded bg-slate-950 border border-slate-800">
                 <div className="text-[10px] text-slate-400 flex items-center">
                   Blood oxygen / Temp
-                  <InfoTip text="Blood oxygen level (SpO2 %) and body temperature (°C)." />
+                  <InfoTip text="Blood oxygen saturation (SpO2 %, healthy >= 95%) and body temperature (°C)." />
                 </div>
                 <div className="text-white font-semibold">
                   {activeDetails.node.spo2}% · {activeDetails.node.tempC}°C
@@ -193,7 +226,7 @@ export default function TacticalView({
                     text={
                       activeDetails.rssiDbm != null
                         ? `Measured signal strength (RSSI): ${activeDetails.rssiDbm} dBm.`
-                        : 'Estimated from the radio range mode.'
+                        : 'Estimated from current radio range mode.'
                     }
                   />
                 </div>
@@ -203,17 +236,17 @@ export default function TacticalView({
                 <div className="text-[10px] text-slate-400 flex items-center">
                   Check-in schedule
                   <InfoTip
-                    text={`Normal patrol check-in is every 600s; emergency switches to every 10s. Radio range mode: Spreading Factor SF${activeDetails.node.sf}.`}
+                    text={`Normal patrol check-in is every 10 min; emergency switches to every 10s. Radio range mode: Spreading Factor SF${activeDetails.node.sf}.`}
                   />
                 </div>
                 <div className="text-cyan-300 font-semibold">
-                  Every {activeDetails.node.intervalSec}s
+                  {formatCheckinSchedule(activeDetails.node.intervalSec)}
                 </div>
               </div>
               <div className="p-2 rounded bg-slate-950 border border-slate-800">
                 <div className="text-[10px] text-slate-400">Sector position</div>
                 <div className="text-slate-200 font-semibold">
-                  {activeDetails.node.x}m, {activeDetails.node.y}m
+                  {activeDetails.node.x}m N, {activeDetails.node.y}m E
                 </div>
               </div>
               <div className="p-2 rounded bg-slate-950 border border-slate-800">
@@ -239,15 +272,19 @@ export default function TacticalView({
             <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 text-amber-400" />
               Alerts ({alertRows.length})
+              <InfoTip text="Active emergencies listed with SOS first, followed by vital-sign warnings and overdue check-ins." />
             </h3>
+            {alertRows.length > 0 && (
+              <span className="text-[11px] text-slate-400">Click to locate on map</span>
+            )}
           </div>
           <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
             {alertRows.length === 0 ? (
-              <p className="text-slate-500">
-                No active alerts. All soldiers are reporting normal vitals.
+              <p className="text-slate-400 py-4 text-center">
+                No active alerts. All soldiers are reporting within normal range.
               </p>
             ) : (
-              alertRows.map(({ node, statusInfo, lastHeard }) => {
+              alertRows.map(({ node, unitLabel, statusInfo, lastHeard, isMissing }) => {
                 const isSos = node.status === 'SOS';
                 return (
                   <button
@@ -257,6 +294,8 @@ export default function TacticalView({
                     className={`w-full text-left px-2.5 py-2 rounded-lg border transition ${
                       isSos
                         ? 'border-rose-500/50 bg-rose-950/35 hover:bg-rose-950/55'
+                        : isMissing
+                        ? 'border-slate-600/60 bg-slate-950/70 hover:bg-slate-800/70'
                         : 'border-amber-500/40 bg-amber-950/25 hover:bg-amber-950/45'
                     }`}
                   >
@@ -264,7 +303,7 @@ export default function TacticalView({
                       <span className="font-semibold text-white">
                         {node.callsign}{' '}
                         <span className="text-[11px] font-normal text-slate-400">
-                          · {node.unit}
+                          · {unitLabel}
                         </span>
                       </span>
                       <span
@@ -273,11 +312,9 @@ export default function TacticalView({
                         {statusInfo.label}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-300 mt-1 flex items-center justify-between">
-                      <span>
-                        HR {node.heartRate} bpm · SpO2 {node.spo2}% · {node.tempC}°C
-                      </span>
-                      <span className="text-slate-400">{lastHeard}</span>
+                    <div className="text-[11px] text-slate-300 mt-1 flex items-center justify-between gap-2">
+                      <span>{describeAlertReason(node, isMissing)}</span>
+                      <span className="text-slate-400 shrink-0">{lastHeard}</span>
                     </div>
                   </button>
                 );
@@ -286,64 +323,96 @@ export default function TacticalView({
           </div>
         </div>
 
-        {/* Dedicated SOS Panel */}
+        {/* Dedicated SOS Status */}
         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3 text-xs">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-white flex items-center">
               SOS Status
-              <InfoTip text="Shows whether soldier SOS alerts were confirmed back to their radio and how fast they arrived." />
+              <InfoTip text="Tracks whether emergency SOS alerts were confirmed back to the soldier radio and how quickly they arrived." />
             </h3>
+            {latestSos && (
+              <span className="text-[11px] text-slate-400">
+                Latest: {sosSoldier?.callsign || latestSos.node_id}
+              </span>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="p-2 rounded bg-slate-950 border border-slate-800">
-              <div className="text-[10px] text-slate-400 flex items-center">
-                Gateway confirmation
-                <InfoTip text="Downlink acknowledgment (ACK) signal confirming a gateway received the SOS." />
+          {!latestSos ? (
+            <div className="py-6 text-center text-slate-400">
+              No active SOS emergencies — all patrols standing by.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                <div className="text-[10px] text-slate-400 flex items-center">
+                  Gateway confirmation
+                  <InfoTip text="Downlink acknowledgment (ACK) confirming a gateway received the SOS." />
+                </div>
+                <div
+                  className={
+                    latestSos.acked ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'
+                  }
+                >
+                  {latestSos.acked ? 'Confirmed' : 'Retrying...'}
+                </div>
               </div>
-              <div className={latestSos?.acked ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
-                {latestSos ? (latestSos.acked ? 'Confirmed' : 'Waiting') : 'Standby'}
+              <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                <div className="text-[10px] text-slate-400">Retry attempts</div>
+                <div className="text-white font-bold font-mono">{latestSos.attempts} / 5</div>
+              </div>
+              <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                <div className="text-[10px] text-slate-400 flex items-center">
+                  Avg alert delay
+                  <InfoTip text="Average time from SOS button press until the first gateway receives it." />
+                </div>
+                <div className="text-cyan-300 font-bold font-mono">
+                  {metrics.sosDelivered > 0
+                    ? `${Number(metrics.avgSosLatencySec).toFixed(1)}s`
+                    : '—'}
+                </div>
+              </div>
+              <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                <div className="text-[10px] text-slate-400 flex items-center">
+                  Avg confirm delay
+                  <InfoTip text="Average total time until the soldier radio receives gateway ACK confirmation." />
+                </div>
+                <div className="text-violet-300 font-bold font-mono">
+                  {metrics.sosAcked > 0
+                    ? `${Number(metrics.avgSosAckLatencySec).toFixed(1)}s`
+                    : '—'}
+                </div>
               </div>
             </div>
-            <div className="p-2 rounded bg-slate-950 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Retry attempts</div>
-              <div className="text-white font-bold font-mono">
-                {latestSos ? `${latestSos.attempts} / 5` : '0 / 5'}
-              </div>
-            </div>
-            <div className="p-2 rounded bg-slate-950 border border-slate-800">
-              <div className="text-[10px] text-slate-400 flex items-center">
-                Avg alert delay
-                <InfoTip text="Average time from SOS button press until the first gateway receives it." />
-              </div>
-              <div className="text-cyan-300 font-bold font-mono">
-                {Number(metrics.avgSosLatencySec || 0).toFixed(2)}s
-              </div>
-            </div>
-            <div className="p-2 rounded bg-slate-950 border border-slate-800">
-              <div className="text-[10px] text-slate-400 flex items-center">
-                Avg confirm delay
-                <InfoTip text="Average total time until the soldier radio receives gateway ACK confirmation." />
-              </div>
-              <div className="text-violet-300 font-bold font-mono">
-                {Number(metrics.avgSosAckLatencySec || 0).toFixed(2)}s
-              </div>
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
       {/* Soldier Roster */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
             <Users className="w-4 h-4 text-emerald-400" />
-            Soldier roster ({rosterRows.length})
+            Soldier roster ({filteredRoster.length}
+            {normalizedQuery ? ` of ${rosterRows.length}` : ''})
           </h3>
-          <span className="text-xs text-slate-400">Click a row or map dot for details</span>
+          <div className="flex items-center gap-3">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={rosterQuery}
+                onChange={(e) => setRosterQuery(e.target.value)}
+                placeholder="Filter callsign, unit, status..."
+                className="pl-7 pr-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <span className="text-xs text-slate-400 hidden sm:inline">
+              Click a row for details
+            </span>
+          </div>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-h-96 overflow-y-auto">
           <table className="w-full text-xs text-left">
-            <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+            <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 sticky top-0">
               <tr>
                 <th className="p-2.5">Callsign</th>
                 <th className="p-2.5">Unit</th>
@@ -359,40 +428,54 @@ export default function TacticalView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
-              {rosterRows.map(({ node, pkt, statusInfo, lastHeard, quality }) => (
-                <tr
-                  key={node.id}
-                  onClick={() => {
-                    onSelectNode(node);
-                    if (pkt?.packet_id) onSelectPacketId?.(pkt.packet_id);
-                  }}
-                  className={`cursor-pointer hover:bg-slate-800/50 ${
-                    selectedNode?.id === node.id ? 'bg-slate-800/60' : ''
-                  }`}
-                >
-                  <td className="p-2.5 text-white font-semibold">{node.callsign}</td>
-                  <td className="p-2.5 text-slate-300">{node.unit}</td>
-                  <td className="p-2.5">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusInfo.cls}`}>
-                        {statusInfo.label}
-                      </span>
-                      {node.bufferedCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px]">
-                          {node.bufferedCount} queued
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="p-2.5 text-slate-300">{lastHeard}</td>
-                  <td className="p-2.5 text-slate-200 font-mono">{node.heartRate} bpm</td>
-                  <td className="p-2.5">
-                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${quality.cls}`}>
-                      {quality.label}
-                    </span>
+              {filteredRoster.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-slate-400">
+                    {rosterRows.length === 0
+                      ? 'Waiting for patrol check-ins...'
+                      : 'No soldiers match your filter.'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredRoster.map(({ node, unitLabel, pkt, statusInfo, lastHeard, quality }) => (
+                  <tr
+                    key={node.id}
+                    onClick={() => {
+                      onSelectNode(node);
+                      if (pkt?.packet_id) onSelectPacketId?.(pkt.packet_id);
+                    }}
+                    className={`cursor-pointer hover:bg-slate-800/50 ${
+                      selectedNode?.id === node.id ? 'bg-slate-800/60' : ''
+                    }`}
+                  >
+                    <td className="p-2.5 text-white font-semibold">{node.callsign}</td>
+                    <td className="p-2.5 text-slate-300">{unitLabel}</td>
+                    <td className="p-2.5">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusInfo.cls}`}
+                        >
+                          {statusInfo.label}
+                        </span>
+                        {node.bufferedCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px]">
+                            {node.bufferedCount} queued
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="p-2.5 text-slate-300">{lastHeard}</td>
+                    <td className="p-2.5 text-slate-200 font-mono">{node.heartRate} bpm</td>
+                    <td className="p-2.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${quality.cls}`}
+                      >
+                        {quality.label}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -453,7 +536,7 @@ export default function TacticalView({
                     ) : (
                       liveNodes.map((n) => (
                         <option key={n.id} value={n.id}>
-                          {n.callsign} ({n.unit})
+                          {n.callsign} ({formatUnitName(n.unit)})
                         </option>
                       ))
                     )}

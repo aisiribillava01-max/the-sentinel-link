@@ -6,6 +6,12 @@ import {
   LogOut,
 } from 'lucide-react';
 
+const ROLE_LABELS = {
+  command: 'Command',
+  officer: 'Officer',
+  family: 'Family',
+};
+
 export default function Header({
   user,
   isConnected,
@@ -18,7 +24,7 @@ export default function Header({
   const isOfficer = user?.role === 'officer';
   const canOpenResearch = user?.role === 'command' || isOfficer;
 
-  const tacticalItem = { id: 'tactical', label: 'Live Tactical', icon: Activity };
+  const tacticalItem = { id: 'tactical', label: 'Situation', icon: Activity };
   const responseItem = {
     id: 'gate',
     label: `Response (${pendingCount})`,
@@ -37,7 +43,7 @@ export default function Header({
               <span
                 title={
                   isConnected
-                    ? 'Connected to server — receiving live updates'
+                    ? 'Connected — receiving live updates'
                     : 'Disconnected from server'
                 }
                 aria-label={isConnected ? 'Connected' : 'Disconnected'}
@@ -48,9 +54,12 @@ export default function Header({
                 }`}
               />
             </div>
-            <div className="text-[11px] text-slate-400">
-              {user.displayName} · Role:{' '}
-              <span className="text-emerald-400 font-semibold uppercase">{user.role}</span>
+            <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+              <span>{user.displayName}</span>
+              <span>·</span>
+              <span className="text-emerald-400 font-medium">
+                {ROLE_LABELS[user.role] || user.role}
+              </span>
             </div>
           </div>
         </div>
