@@ -1,6 +1,5 @@
 import React from 'react';
 import { CheckCircle2, HeartHandshake } from 'lucide-react';
-import TerrainMap from './TerrainMap.jsx';
 
 const STATUS_BADGE = {
   SAFE: { label: 'All Clear', cls: 'bg-emerald-500/20 text-emerald-300' },
@@ -25,18 +24,16 @@ function formatLocalDateTime(utcTimestamp) {
 
 /**
  * Strictly sanitized family portal.
- * Renders a zoomable regional terrain map (never field patrol GPS) and
- * officer-approved status cards — never unit, mission, or medical vitals.
+ * Only renders officer-approved status cards — never GPS, locations, coordinates,
+ * unit, mission, or medical vitals.
  */
 export default function FamilyPortal({ messages }) {
   return (
-    <div className="max-w-4xl mx-auto space-y-5">
+    <div className="max-w-3xl mx-auto space-y-5">
       <p className="text-sm text-slate-300">
-        Updates approved by an officer appear below with private field locations and medical details
+        Updates approved by an officer appear below with private location and medical details
         removed.
       </p>
-
-      <TerrainMap mode="family" heightClass="h-[290px]" />
 
       <div className="space-y-3">
         <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
